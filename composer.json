@@ -6,8 +6,7 @@
     "require": {
         "php": ">=8.2",
         "guzzlehttp/guzzle": "^7.0",
-        "lcobucci/jwt": "^5.4",
-        "paragonie/sodium_compat": "^2.0"
+        "lcobucci/jwt": "^5.4"
     },
     "require-dev": {
         "glpi-project/tools": "^0.8",
