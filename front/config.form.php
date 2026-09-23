@@ -2,36 +2,32 @@
 
 /**
  * -------------------------------------------------------------------------
- * Derived from Metabase plugin for GLPI
+ * Grafana plugin for GLPI
  * -------------------------------------------------------------------------
  *
  * LICENSE
  *
- * This file is based on Metabase.
+ * This file is part of Grafana.
  *
- * Metabase is free software; you can redistribute it and/or modify
+ * Grafana is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 2 of the License, or
  * (at your option) any later version.
  *
- * Metabase is distributed in the hope that it will be useful,
+ * Grafana is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Metabase. If not, see <http://www.gnu.org/licenses/>.
+ * along with Grafana. If not, see <http://www.gnu.org/licenses/>.
  * -------------------------------------------------------------------------
+ * @copyright Copyright (C) 2025 by Grafana plugin team.
  * @copyright Copyright (C) 2018-2023 by Metabase plugin team.
  * @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ * @link      https://github.com/Open-Sa/grafana
  * @link      https://github.com/pluginsGLPI/metabase
  * -------------------------------------------------------------------------
- * Modified by Grafana plugin team
- * @copyright Copyright (C) 2025 by Grafana plugin team.
- * @link      https://github.com/Open-Sa/grafana
- * -------------------------------------------------------------------------
- * Changes:
- * - Added API call to update dark/light mode in Grafana
  */
 
 use GlpiPlugin\Grafana\Config as GrafanaConfig;
@@ -61,7 +57,7 @@ if (isset($_REQUEST["empty_button"])) {
         Session::addMessageAfterRedirect(
             __('Could not generate a new RSA key pair.', 'grafana'),
             false,
-            ERROR
+            ERROR,
         );
         Html::back();
     }
@@ -74,7 +70,7 @@ if (isset($_REQUEST["empty_button"])) {
     Session::addMessageAfterRedirect(
         __('Grafana signing keys rotated successfully.', 'grafana'),
         false,
-        INFO
+        INFO,
     );
     Html::back();
 } elseif (!empty($_POST["update"])) {
@@ -95,7 +91,7 @@ if (isset($_REQUEST["empty_button"])) {
         Session::addMessageAfterRedirect(
             __('Invalid Grafana URL: must be a valid http or https URL.', 'grafana'),
             false,
-            ERROR
+            ERROR,
         );
         $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
         Html::redirect($url);
@@ -108,7 +104,7 @@ if (isset($_REQUEST["empty_button"])) {
     $themeResult = $apiclient->httpQuery(
         'user/preferences',
         ['json' => ['theme' => $mode]],
-        'PUT'
+        'PUT',
     );
 
     if ($themeResult === false) {
@@ -117,7 +113,7 @@ if (isset($_REQUEST["empty_button"])) {
         Session::addMessageAfterRedirect(
             sprintf(__('Configuration saved, but Grafana theme sync failed: %s', 'grafana'), $errMsg),
             false,
-            WARNING
+            WARNING,
         );
     }
 

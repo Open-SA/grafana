@@ -2,6 +2,10 @@
 <psalm
     errorLevel="4"
     resolveFromConfigFile="true"
+    findUnusedCode="false"
+    findUnusedBaselineEntry="false"
+    allFunctionsGlobal="true"
+    allConstantsGlobal="true"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xmlns="https://getpsalm.org/schema/config"
     xsi:schemaLocation="https://getpsalm.org/schema/config vendor/vimeo/psalm/config.xsd"
@@ -19,18 +23,28 @@
         <ignoreFiles>
             <directory name="vendor" />
             <directory name="tests" />
-            <directory name="stubs" />
         </ignoreFiles>
     </projectFiles>
 
+    <extraFiles>
+        <directory name="../../src" />
+        <directory name="../../inc" />
+        <file name="../../src/autoload/i18n.php" />
+    </extraFiles>
+
     <stubs>
-        <file name="stubs/db_config_classes.php" />
-        <file name="stubs/glpi_constants.php" />
-        <file name="stubs/plugins_migrations_classes.php" />
+        <file name="../../stubs/db_config_classes.php" />
+        <file name="../../stubs/glpi_constants.php" />
+        <file name="../../stubs/plugins_migrations_classes.php" />
     </stubs>
 
     <issueHandlers>
         <UndefinedClass errorLevel="suppress" />
         <UndefinedDocblockClass errorLevel="suppress" />
+        <!-- GLPI core classes don't use the #[\Override] attribute, so every
+             method we override from CommonDBTM/CommonGLPI etc. would trigger
+             this — not a real bug, just Psalm 6 being stricter than the
+             codebase we're extending. -->
+        <MissingOverrideAttribute errorLevel="suppress" />
     </issueHandlers>
 </psalm>

@@ -2,36 +2,32 @@
 
 /**
  * -------------------------------------------------------------------------
- * Derived from Metabase plugin for GLPI
+ * Grafana plugin for GLPI
  * -------------------------------------------------------------------------
  *
  * LICENSE
  *
- * This file is based on Metabase.
+ * This file is part of Grafana.
  *
- * Metabase is free software; you can redistribute it and/or modify
+ * Grafana is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 2 of the License, or
  * (at your option) any later version.
  *
- * Metabase is distributed in the hope that it will be useful,
+ * Grafana is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Metabase. If not, see <http://www.gnu.org/licenses/>.
+ * along with Grafana. If not, see <http://www.gnu.org/licenses/>.
  * -------------------------------------------------------------------------
+ * @copyright Copyright (C) 2025 by Grafana plugin team.
  * @copyright Copyright (C) 2018-2023 by Metabase plugin team.
  * @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ * @link      https://github.com/Open-Sa/grafana
  * @link      https://github.com/pluginsGLPI/metabase
  * -------------------------------------------------------------------------
- * Modified by Grafana plugin team
- * @copyright Copyright (C) 2025 by Grafana plugin team.
- * @link      https://github.com/Open-Sa/grafana
- * -------------------------------------------------------------------------
- * Changes:
- * - Added multiple fields and changed the configuration tab to fit Grafana
  */
 
 namespace GlpiPlugin\Grafana;
@@ -79,7 +75,7 @@ class Config extends CommonDBTM
     public static function displayTabContentForItem(
         CommonGLPI $item,
         $tabnum = 1,
-        $withtemplate = 0
+        $withtemplate = 0,
     ) {
         switch (get_class($item)) {
             case GlpiConfig::class:
@@ -170,7 +166,7 @@ class Config extends CommonDBTM
             \Session::addMessageAfterRedirect(
                 __('Invalid Grafana URL: must be a valid http or https URL.', 'grafana'),
                 false,
-                ERROR
+                ERROR,
             );
             unset($input['url']);
         }
@@ -264,7 +260,7 @@ class Config extends CommonDBTM
         $json = preg_replace(
             "/(^|\G) {4}/m",
             "   ",
-            json_encode($dashboard, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+            json_encode($dashboard, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         ) ?: '';
 
         TemplateRenderer::getInstance()->display('@grafana/dashboard_json.html.twig', [
