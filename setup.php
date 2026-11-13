@@ -50,6 +50,24 @@ if (!defined('PLUGINGRAFANA_DIR')) {
 }
 
 /**
+ * Boot del plugin. GLPI 11 lo llama antes de abrir la sesión, a diferencia de
+ * plugin_init_grafana(), que corre después.
+ *
+ * @return void
+ */
+function plugin_grafana_boot()
+{
+    // jwks.php lo consume Grafana para validar los JWT, no un usuario de GLPI logueado.
+    Firewall::addPluginStrategyForLegacyScripts('grafana', '#^/front/jwks.php$#', Firewall::STRATEGY_NO_CHECK);
+
+    // Stateless: no abre sesión PHP. Tiene que registrarse acá y no en
+    // plugin_init_grafana() porque la sesión se abre entre el boot y el init de los
+    // plugins; registrarlo en el init haría que cada fetch de las JWKS por parte de
+    // Grafana abra una sesión igual.
+    SessionManager::registerPluginStatelessPath('grafana', '#^/front/jwks\.php$#');
+}
+
+/**
  * Init hooks of the plugin.
  * REQUIRED
  *
@@ -59,11 +77,6 @@ function plugin_init_grafana()
 {
     /** @var array $PLUGIN_HOOKS */
     global $PLUGIN_HOOKS;
-    // Firewall
-    Firewall::addPluginStrategyForLegacyScripts('grafana', '#^/front/jwks.php$#', Firewall::STRATEGY_NO_CHECK);
-
-    // Session handling for stateless resources
-    SessionManager::registerPluginStatelessPath('grafana', '#^/front/jwks\.php$#');
 
     $PLUGIN_HOOKS['csrf_compliant']['grafana'] = true;
     $PLUGIN_HOOKS['secured_configs']['grafana'] = ['password', 'private_key'];
