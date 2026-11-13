@@ -37,6 +37,7 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Message;
 use GuzzleHttp\Client as Guzzle_Client;
+use Psr\Http\Message\MessageInterface;
 use CommonGLPI;
 use GLPIKey;
 use GlpiPlugin\Grafana\Config;
@@ -118,6 +119,22 @@ class APIClient extends CommonGLPI
     }
 
     /**
+     * Strip every header from a PSR-7 message before it's serialised into
+     * last_error / logged. The request carries our Basic Authorization
+     * credential; the response carries whatever headers Grafana chooses to
+     * send back (cookies, …) that we don't control. Neither should end up in
+     * files/_log/php-errors.log or on screen.
+     */
+    private static function withoutHeaders(MessageInterface $message): MessageInterface
+    {
+        foreach (array_keys($message->getHeaders()) as $name) {
+            $message = $message->withoutHeader($name);
+        }
+
+        return $message;
+    }
+
+    /**
      * Send an http query to the grafana api
      *
      * @param  string $resource the endpoint to use
@@ -183,11 +200,11 @@ class APIClient extends CommonGLPI
             ];
 
             if ($e instanceof RequestException) {
-                $this->last_error['request'] = Message::toString($e->getRequest());
+                $this->last_error['request'] = Message::toString(self::withoutHeaders($e->getRequest()));
 
                 if ($e->hasResponse()) {
                     $response                     = $e->getResponse();
-                    $this->last_error['response'] = Message::toString($response);
+                    $this->last_error['response'] = Message::toString(self::withoutHeaders($response));
 
                     // session with grafana ko, unset our token
                     if ($response->getStatusCode() == 401) {
