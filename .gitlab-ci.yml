@@ -73,20 +73,42 @@ sonarqube-check:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
-psalm-taint:
+# phpstan.neon and psalm.xml assume the plugin is physically nested inside a
+# real GLPI install (../../src, ../../inc — same as GitHub's official
+# continuous-integration.yml). We replicate that here using the same public
+# image GitHub uses, instead of a bare php-cli container, so both checks
+# actually run against real GLPI core types.
+phpstan:
   stage: lint
-  image: php:8.2-cli
+  image: ghcr.io/glpi-project/githubactions-glpi-apache:php-8.2-glpi-11.0.x
   tags:
     - opensa
     - docker
   rules:
+    - if: $CI_COMMIT_TAG
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
-    - apt-get update && apt-get install -y git unzip
-    - curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
+    - cp -r "$CI_PROJECT_DIR" /var/www/glpi/plugins/grafana
+    - cd /var/www/glpi/plugins/grafana
     - composer install --no-interaction
-    - ./vendor/bin/psalm --taint-analysis
+    - vendor/bin/phpstan analyse --no-progress
+
+psalm:
+  stage: lint
+  image: ghcr.io/glpi-project/githubactions-glpi-apache:php-8.2-glpi-11.0.x
+  tags:
+    - opensa
+    - docker
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - cp -r "$CI_PROJECT_DIR" /var/www/glpi/plugins/grafana
+    - cd /var/www/glpi/plugins/grafana
+    - composer install --no-interaction
+    - vendor/bin/psalm --no-progress
 
 build_job:
   stage: build
