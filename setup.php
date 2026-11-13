@@ -41,7 +41,7 @@ require_once __DIR__ . '/src/Config.php';
 define('PLUGIN_GRAFANA_VERSION', '1.1.3');
 
 // Minimal GLPI version, inclusive
-define('PLUGIN_GRAFANA_MIN_GLPI', '10.0.0');
+define('PLUGIN_GRAFANA_MIN_GLPI', '11.0.0');
 // Maximum GLPI version, exclusive
 define('PLUGIN_GRAFANA_MAX_GLPI', '11.0.99');
 
@@ -57,8 +57,8 @@ if (!defined('PLUGINGRAFANA_DIR')) {
  */
 function plugin_init_grafana()
 {
-    /** @var array $PLUGIN_HOOKS , @var array $CFG_GLPI*/
-    global $PLUGIN_HOOKS, $CFG_GLPI;
+    /** @var array $PLUGIN_HOOKS */
+    global $PLUGIN_HOOKS;
     // Firewall
     Firewall::addPluginStrategyForLegacyScripts('grafana', '#^/front/jwks.php$#', Firewall::STRATEGY_NO_CHECK);
 
@@ -73,13 +73,8 @@ function plugin_init_grafana()
         return;
     }
 
-    if ($CFG_GLPI['version'] >= '11.0.0') {
-        $PLUGIN_HOOKS['add_css']['grafana'] = 'css/grafana.css';
-        $PLUGIN_HOOKS['add_javascript']['grafana'] = 'js/grafana.js';
-    } else {
-        $PLUGIN_HOOKS['add_css']['grafana'] = 'public/css/grafana.css';
-        $PLUGIN_HOOKS['add_javascript']['grafana'] = 'public/js/grafana.js';
-    }
+    $PLUGIN_HOOKS['add_css']['grafana'] = 'css/grafana.css';
+    $PLUGIN_HOOKS['add_javascript']['grafana'] = 'js/grafana.js';
 
     // config page
     Plugin::registerClass(Config::class, ['addtabon' => 'Config']);
