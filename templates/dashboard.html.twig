@@ -43,6 +43,9 @@
  #   base_iframe_url string  Base URL without auth_token (used by the JS refresh logic)
  #   initial_token   string  The JWT used to seed scheduleRefresh()
  #   refresh_url     string  Absolute URL of ajax/refresh_token.php
+ #   token_lifetime  int     Configured token lifetime, in minutes — used as the
+ #                           fallback refresh delay when a token's exp claim can't
+ #                           be parsed
  # -------------------------------------------------------------------------
  #}
 
@@ -76,6 +79,7 @@
     <script>
     (function () {
         var baseIframeUrl = '{{ base_iframe_url|e('js') }}';
+        var tokenLifetimeMs = {{ token_lifetime }} * 60 * 1000;
         var currentTokenExpiry = 0;
         var pendingRefresh = false;
         var refreshTimeout = null;
@@ -85,7 +89,7 @@
                 var payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
                 return payload.exp * 1000;
             } catch (e) {
-                return Date.now() + 55 * 60 * 1000;
+                return Date.now() + tokenLifetimeMs;
             }
         }
 

@@ -202,6 +202,7 @@ class Dashboard extends CommonDBTM
             'base_iframe_url' => $baseIframeUrl,
             'initial_token'   => $token_string,
             'refresh_url'     => $CFG_GLPI['url_base'] . '/plugins/grafana/ajax/refresh_token.php',
+            'token_lifetime'  => max(3, (int) ($config['token_lifetime'] ?? 10)),
         ]);
     }
 }
