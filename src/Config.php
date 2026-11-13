@@ -170,6 +170,18 @@ class Config extends CommonDBTM
             unset($input['url']);
         }
 
+        // Same server-side allow-list core enforces on its own outbound requests
+        // (GLPI_SERVERSIDE_URL_ALLOWLIST) — isValidWebUrl() above only checks the scheme,
+        // so a loopback/link-local/private host would otherwise pass.
+        if (!empty($input['url']) && !\Toolbox::isUrlSafe($input['url'])) {
+            \Session::addMessageAfterRedirect(
+                __('Invalid Grafana URL: not allowed by this instance\'s server-side URL allow-list.', 'grafana'),
+                false,
+                ERROR,
+            );
+            unset($input['url']);
+        }
+
         return $input;
     }
 

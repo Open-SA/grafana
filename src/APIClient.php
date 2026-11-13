@@ -180,8 +180,22 @@ class APIClient extends CommonGLPI
         //remove empty values
         $params = plugin_grafana_recursive_remove_empty($params);
 
+        $base_uri = $this->getAPIBaseUri();
+
+        // Config save-time validation (front/config.form.php, Config::configUpdate())
+        // covers the normal path, but a stale config saved before this check existed, or
+        // one touched directly through the console/DB, would still reach here otherwise.
+        if (!Toolbox::isUrlSafe($base_uri)) {
+            $this->last_error = [
+                'title'     => 'Grafana API error',
+                'exception' => __('Configured Grafana URL is not allowed by the URL allow-list.', 'grafana'),
+            ];
+
+            return false;
+        }
+
         // init guzzle
-        $http_client = new Guzzle_Client(['base_uri' => $this->getAPIBaseUri()]);
+        $http_client = new Guzzle_Client(['base_uri' => $base_uri]);
 
         // send http request
         try {

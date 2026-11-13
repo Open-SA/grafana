@@ -97,6 +97,21 @@ if (isset($_REQUEST["empty_button"])) {
         Html::redirect($url);
     }
 
+    // isValidWebUrl() only checks the scheme, so a loopback/link-local/private host
+    // (eg. http://169.254.169.254) would otherwise pass and GLPI would send the stored
+    // Basic credential there on every dashboard load. isUrlSafe() enforces the same
+    // instance-wide server-side allow-list core already uses for its own outbound
+    // requests (GLPI_SERVERSIDE_URL_ALLOWLIST).
+    if (!empty($input['url']) && !Toolbox::isUrlSafe($input['url'])) {
+        Session::addMessageAfterRedirect(
+            __('Invalid Grafana URL: not allowed by this instance\'s server-side URL allow-list.', 'grafana'),
+            false,
+            ERROR,
+        );
+        $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+        Html::redirect($url);
+    }
+
     Config::setConfigurationValues('plugin:grafana', $input);
 
     $mode = ($input['lightmode'] ?? 0) ? 'light' : 'dark';
