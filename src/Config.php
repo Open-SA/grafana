@@ -37,7 +37,6 @@ use Config as GlpiConfig;
 use CommonGLPI;
 use Session;
 use GlpiPlugin\Grafana\APIClient;
-use Plugin;
 use Glpi\Application\View\TemplateRenderer;
 
 class Config extends CommonDBTM
@@ -109,14 +108,14 @@ class Config extends CommonDBTM
         }
 
         TemplateRenderer::getInstance()->display('@grafana/config.html.twig', [
-            'form_url'        => Plugin::getWebDir('grafana') . '/front/config.form.php',
+            'form_url'        => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/config.form.php',
             'current_config'  => $current_config,
             'jwks_url'        => $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php',
             'is_valid'        => $is_valid,
             'api_status'      => $api_status,
             'last_error'      => $last_error,
-            'dashboards_url'  => Plugin::getWebDir('grafana') . '/front/dashboards.php',
-            'rights_url'      => Plugin::getWebDir('grafana') . '/front/rights.php',
+            'dashboards_url'  => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/dashboards.php',
+            'rights_url'      => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/rights.php',
             'url_params_pool' => self::getUrlParamsPool(),
         ]);
 

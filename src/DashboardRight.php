@@ -129,36 +129,11 @@ class DashboardRight extends CommonDBTM
             'ORDER' => 'actor_type ASC',
         ]);
 
-        $byType = ['Profile' => [], 'User' => [], 'Group' => [], 'Entity' => []];
-        $rows   = [];
-
+        $rows = [];
         foreach ($iterator as $row) {
-            $rows[]                                     = $row;
-            $byType[$row['actor_type']][$row['actor_id']] = true;
+            $rows[] = $row;
         }
-
-        $tableMap = [
-            'Profile' => 'glpi_profiles',
-            'User'    => 'glpi_users',
-            'Group'   => 'glpi_groups',
-            'Entity'  => 'glpi_entities',
-        ];
-
-        $names = [];
-        foreach ($tableMap as $type => $table) {
-            $ids = array_keys($byType[$type]);
-            if (empty($ids)) {
-                continue;
-            }
-            $nameIter = $DB->request([
-                'SELECT' => ['id', 'name'],
-                'FROM'   => $table,
-                'WHERE'  => ['id' => $ids],
-            ]);
-            foreach ($nameIter as $nameRow) {
-                $names[$type][$nameRow['id']] = $nameRow['name'];
-            }
-        }
+        $names = self::resolveActorNames($rows);
 
         $grants = [];
         foreach ($rows as $row) {
@@ -247,36 +222,11 @@ class DashboardRight extends CommonDBTM
             'ORDER' => 'actor_type ASC',
         ]);
 
-        $byType = ['Profile' => [], 'User' => [], 'Group' => [], 'Entity' => []];
-        $rows   = [];
-
+        $rows = [];
         foreach ($iterator as $row) {
-            $rows[]                                       = $row;
-            $byType[$row['actor_type']][$row['actor_id']] = true;
+            $rows[] = $row;
         }
-
-        $tableMap = [
-            'Profile' => 'glpi_profiles',
-            'User'    => 'glpi_users',
-            'Group'   => 'glpi_groups',
-            'Entity'  => 'glpi_entities',
-        ];
-
-        $names = [];
-        foreach ($tableMap as $type => $table) {
-            $ids = array_keys($byType[$type]);
-            if (empty($ids)) {
-                continue;
-            }
-            $nameIter = $DB->request([
-                'SELECT' => ['id', 'name'],
-                'FROM'   => $table,
-                'WHERE'  => ['id' => $ids],
-            ]);
-            foreach ($nameIter as $nameRow) {
-                $names[$type][$nameRow['id']] = $nameRow['name'];
-            }
-        }
+        $names = self::resolveActorNames($rows);
 
         $actors = [];
         foreach ($rows as $row) {
@@ -385,36 +335,11 @@ class DashboardRight extends CommonDBTM
             'ORDER' => 'actor_type ASC',
         ]);
 
-        $byType = ['Profile' => [], 'User' => [], 'Group' => [], 'Entity' => []];
-        $rows   = [];
-
+        $rows = [];
         foreach ($iterator as $row) {
-            $rows[]                                       = $row;
-            $byType[$row['actor_type']][$row['actor_id']] = true;
+            $rows[] = $row;
         }
-
-        $tableMap = [
-            'Profile' => 'glpi_profiles',
-            'User'    => 'glpi_users',
-            'Group'   => 'glpi_groups',
-            'Entity'  => 'glpi_entities',
-        ];
-
-        $names = [];
-        foreach ($tableMap as $type => $table) {
-            $ids = array_keys($byType[$type]);
-            if (empty($ids)) {
-                continue;
-            }
-            $nameIter = $DB->request([
-                'SELECT' => ['id', 'name'],
-                'FROM'   => $table,
-                'WHERE'  => ['id' => $ids],
-            ]);
-            foreach ($nameIter as $nameRow) {
-                $names[$type][$nameRow['id']] = $nameRow['name'];
-            }
-        }
+        $names = self::resolveActorNames($rows);
 
         $actors = [];
         foreach ($rows as $row) {
@@ -485,10 +410,15 @@ class DashboardRight extends CommonDBTM
         $profileId = (int) ($_SESSION['glpiactiveprofile']['id'] ?? 0);
         $entityId  = (int) ($_SESSION['glpiactive_entity'] ?? 0);
 
+        // A grant on a parent entity (or the root entity, id 0) must reach its
+        // children too, not just an exact match on the active entity.
+        $entityIds             = getAncestorsOf('glpi_entities', $entityId);
+        $entityIds[$entityId] = $entityId;
+
         $conditions = [
             ['actor_type' => 'User',    'actor_id' => $userId],
             ['actor_type' => 'Profile', 'actor_id' => $profileId],
-            ['actor_type' => 'Entity',  'actor_id' => $entityId],
+            ['actor_type' => 'Entity',  'actor_id' => $entityIds],
         ];
 
         if (!empty($groups)) {
@@ -496,5 +426,49 @@ class DashboardRight extends CommonDBTM
         }
 
         return $conditions;
+    }
+
+    /**
+     * Resolve actor names for a set of rows sharing the actor_type/actor_id
+     * columns (grant rows, default-tab rows or default-dashboard rows).
+     *
+     * @param array<int, array<string, mixed>> $rows
+     *
+     * @return array<string, array<int, string>> actor_type => [actor_id => name]
+     */
+    private static function resolveActorNames(array $rows): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $tableMap = [
+            'Profile' => 'glpi_profiles',
+            'User'    => 'glpi_users',
+            'Group'   => 'glpi_groups',
+            'Entity'  => 'glpi_entities',
+        ];
+
+        $idsByType = ['Profile' => [], 'User' => [], 'Group' => [], 'Entity' => []];
+        foreach ($rows as $row) {
+            $idsByType[$row['actor_type']][$row['actor_id']] = true;
+        }
+
+        $names = [];
+        foreach ($tableMap as $type => $table) {
+            $ids = array_keys($idsByType[$type]);
+            if (empty($ids)) {
+                continue;
+            }
+            $nameIter = $DB->request([
+                'SELECT' => ['id', 'name'],
+                'FROM'   => $table,
+                'WHERE'  => ['id' => $ids],
+            ]);
+            foreach ($nameIter as $nameRow) {
+                $names[$type][$nameRow['id']] = $nameRow['name'];
+            }
+        }
+
+        return $names;
     }
 }

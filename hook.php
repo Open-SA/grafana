@@ -29,6 +29,7 @@
  */
 
 use Config as GlpiConfig;
+use Glpi\Message\MessageType;
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\Token;
 
@@ -68,13 +69,41 @@ function plugin_grafana_install()
 
     if ($DB->tableExists($oldTable)) {
         $migration->displayMessage("Migrating profile rights from $oldTable to $newTable");
-        $DB->doQuery("
-            INSERT IGNORE INTO `$newTable` (`dashboard_uuid`, `actor_type`, `actor_id`)
-            SELECT `dashboard_uuid`, 'Profile', `profiles_id`
-            FROM `$oldTable`
-            WHERE (`rights` & 1) > 0
-        ");
-        $DB->doQuery("DROP TABLE `$oldTable`");
+
+        // The bitmask check (`rights` & 1) is done in PHP, not in the WHERE clause:
+        // DBmysqlIterator has no builder syntax for bitwise operators.
+        $oldRows = $DB->request([
+            'SELECT' => ['dashboard_uuid', 'profiles_id', 'rights'],
+            'FROM'   => $oldTable,
+        ]);
+
+        foreach ($oldRows as $oldRow) {
+            if (((int) $oldRow['rights'] & 1) === 0) {
+                continue;
+            }
+
+            // Emulates the old INSERT IGNORE: skip rows already migrated by a
+            // previous run.
+            $alreadyMigrated = $DB->request([
+                'FROM'  => $newTable,
+                'WHERE' => [
+                    'dashboard_uuid' => $oldRow['dashboard_uuid'],
+                    'actor_type'     => 'Profile',
+                    'actor_id'       => $oldRow['profiles_id'],
+                ],
+                'LIMIT' => 1,
+            ]);
+
+            if (count($alreadyMigrated) === 0) {
+                $DB->insert($newTable, [
+                    'dashboard_uuid' => $oldRow['dashboard_uuid'],
+                    'actor_type'     => 'Profile',
+                    'actor_id'       => $oldRow['profiles_id'],
+                ]);
+            }
+        }
+
+        $migration->dropTable($oldTable);
     }
 
     // Default tab actors table — added in 1.3.0, runs on upgrade too
@@ -141,7 +170,7 @@ function plugin_grafana_install()
             $migration->displayMessage('Grafana plugin: generating RSA key pair');
             $key_pair = Token::generateKeyPair();
             if ($key_pair === false) {
-                $migration->displayWarning('Grafana plugin: could not generate RSA key pair. ' . openssl_error_string());
+                $migration->addMessage(MessageType::Notice, 'Grafana plugin: could not generate RSA key pair. ' . openssl_error_string());
                 return false;
             }
             $private_key = $key_pair['private_key'];
@@ -183,10 +212,10 @@ function plugin_grafana_uninstall()
     $config = new GlpiConfig();
     $config->deleteByCriteria(['context' => 'plugin:grafana']);
 
-    $DB->doQuery('DROP TABLE IF EXISTS `' . DashboardRight::getTable() . '`');
-    $DB->doQuery('DROP TABLE IF EXISTS `glpi_plugin_grafana_defaulttabs`');
-    $DB->doQuery('DROP TABLE IF EXISTS `glpi_plugin_grafana_defaultdashboards`');
-    $DB->doQuery('DROP TABLE IF EXISTS `glpi_plugin_grafana_profilerights`');
+    $DB->dropTable(DashboardRight::getTable(), true);
+    $DB->dropTable('glpi_plugin_grafana_defaulttabs', true);
+    $DB->dropTable('glpi_plugin_grafana_defaultdashboards', true);
+    $DB->dropTable('glpi_plugin_grafana_profilerights', true);
 
     // Clean up legacy key files if they were not migrated to the database
     $keysDir = GLPI_PLUGIN_DOC_DIR . '/grafana/keys';

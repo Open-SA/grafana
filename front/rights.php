@@ -31,9 +31,11 @@
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\APIClient;
 use Glpi\Application\View\TemplateRenderer;
-use Plugin;
 
 include('../../../inc/includes.php');
+
+/** @var array $CFG_GLPI */
+global $CFG_GLPI;
 
 Session::checkRight('config', UPDATE);
 
@@ -45,7 +47,7 @@ if (!empty($_POST['add_grant'])) {
     if (
         $uuid !== ''
         && in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true)
-        && $actorId > 0
+        && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
     ) {
         DashboardRight::addGrant($uuid, $actorType, $actorId);
     }
@@ -64,7 +66,10 @@ if (!empty($_POST['add_default_tab'])) {
     $actorType = $_POST['actor_type'] ?? '';
     $actorId   = (int) ($_POST['actor_id'] ?? 0);
 
-    if (in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true) && $actorId > 0) {
+    if (
+        in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true)
+        && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
+    ) {
         DashboardRight::addDefaultTabActor($actorType, $actorId);
     }
     Html::back();
@@ -85,7 +90,7 @@ if (!empty($_POST['add_default_dashboard'])) {
 
     if (
         in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true)
-        && $actorId > 0
+        && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
         && $uuid !== ''
     ) {
         DashboardRight::addDefaultDashboardActor($actorType, $actorId, $uuid);
@@ -145,8 +150,8 @@ TemplateRenderer::getInstance()->display('@grafana/rights.html.twig', [
     'actor_types'              => DashboardRight::getActorTypes(),
     'default_tab_actors'       => DashboardRight::getDefaultTabActors(),
     'default_dashboard_actors' => $defaultDashboardActors,
-    'form_url'                 => Plugin::getWebDir('grafana') . '/front/rights.php',
-    'ajax_url'                 => Plugin::getWebDir('grafana') . '/ajax/rights.php',
+    'form_url'                 => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/rights.php',
+    'ajax_url'                 => $CFG_GLPI['root_doc'] . '/plugins/grafana/ajax/rights.php',
     'config_url'               => $configUrl,
 ]);
 

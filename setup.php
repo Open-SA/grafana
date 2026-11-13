@@ -41,12 +41,30 @@ require_once __DIR__ . '/src/Config.php';
 define('PLUGIN_GRAFANA_VERSION', '1.1.3');
 
 // Minimal GLPI version, inclusive
-define('PLUGIN_GRAFANA_MIN_GLPI', '10.0.0');
+define('PLUGIN_GRAFANA_MIN_GLPI', '11.0.0');
 // Maximum GLPI version, exclusive
 define('PLUGIN_GRAFANA_MAX_GLPI', '11.0.99');
 
 if (!defined('PLUGINGRAFANA_DIR')) {
     define('PLUGINGRAFANA_DIR', __DIR__);
+}
+
+/**
+ * Boot del plugin. GLPI 11 lo llama antes de abrir la sesión, a diferencia de
+ * plugin_init_grafana(), que corre después.
+ *
+ * @return void
+ */
+function plugin_grafana_boot()
+{
+    // jwks.php lo consume Grafana para validar los JWT, no un usuario de GLPI logueado.
+    Firewall::addPluginStrategyForLegacyScripts('grafana', '#^/front/jwks.php$#', Firewall::STRATEGY_NO_CHECK);
+
+    // Stateless: no abre sesión PHP. Tiene que registrarse acá y no en
+    // plugin_init_grafana() porque la sesión se abre entre el boot y el init de los
+    // plugins; registrarlo en el init haría que cada fetch de las JWKS por parte de
+    // Grafana abra una sesión igual.
+    SessionManager::registerPluginStatelessPath('grafana', '#^/front/jwks\.php$#');
 }
 
 /**
@@ -57,13 +75,8 @@ if (!defined('PLUGINGRAFANA_DIR')) {
  */
 function plugin_init_grafana()
 {
-    /** @var array $PLUGIN_HOOKS , @var array $CFG_GLPI*/
-    global $PLUGIN_HOOKS, $CFG_GLPI;
-    // Firewall
-    Firewall::addPluginStrategyForLegacyScripts('grafana', '#^/front/jwks.php$#', Firewall::STRATEGY_NO_CHECK);
-
-    // Session handling for stateless resources
-    SessionManager::registerPluginStatelessPath('grafana', '#^/front/jwks\.php$#');
+    /** @var array $PLUGIN_HOOKS */
+    global $PLUGIN_HOOKS;
 
     $PLUGIN_HOOKS['csrf_compliant']['grafana'] = true;
     $PLUGIN_HOOKS['secured_configs']['grafana'] = ['password', 'private_key'];
@@ -73,13 +86,8 @@ function plugin_init_grafana()
         return;
     }
 
-    if ($CFG_GLPI['version'] >= '11.0.0') {
-        $PLUGIN_HOOKS['add_css']['grafana'] = 'css/grafana.css';
-        $PLUGIN_HOOKS['add_javascript']['grafana'] = 'js/grafana.js';
-    } else {
-        $PLUGIN_HOOKS['add_css']['grafana'] = 'public/css/grafana.css';
-        $PLUGIN_HOOKS['add_javascript']['grafana'] = 'public/js/grafana.js';
-    }
+    $PLUGIN_HOOKS['add_css']['grafana'] = 'css/grafana.css';
+    $PLUGIN_HOOKS['add_javascript']['grafana'] = 'js/grafana.js';
 
     // config page
     Plugin::registerClass(Config::class, ['addtabon' => 'Config']);
