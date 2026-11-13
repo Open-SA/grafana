@@ -102,6 +102,16 @@ class Dashboard extends CommonDBTM
     {
         global $CFG_GLPI;
 
+        $userId = (int) Session::getLoginUserID();
+        if (!DashboardRight::canUserViewDashboards($userId)) {
+            // Every caller must earn the API call: front/selfservice.php has no
+            // tab-registration gate of its own (unlike the Central tab, see
+            // getTabNameForItem()/displayTabContentForItem() above), so without this
+            // a self-service user with zero grants would still trigger a live
+            // Grafana request and, on failure, see the raw error.
+            return;
+        }
+
         $apiclient = new APIClient();
 
         $requestedUuid = isset($_GET['uuid']) ? $_GET['uuid'] : null;
@@ -112,7 +122,6 @@ class Dashboard extends CommonDBTM
             $apiError   = $apiclient->getLastError();
             $dashboards = [];
         } elseif (is_array($dashboards)) {
-            $userId     = (int) Session::getLoginUserID();
             $dashboards = array_filter(
                 $dashboards,
                 function ($dashboard) use ($userId) {
