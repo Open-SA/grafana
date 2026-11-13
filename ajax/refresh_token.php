@@ -30,7 +30,9 @@
 
 include('../../../inc/includes.php');
 
+use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\DashboardRight;
+use GlpiPlugin\Grafana\Token;
 
 Session::checkLoginUser();
 
@@ -43,9 +45,6 @@ if (!DashboardRight::canUserViewDashboards((int) Session::getLoginUserID())) {
 }
 
 header('Content-Type: application/json');
-
-use GlpiPlugin\Grafana\Config;
-use GlpiPlugin\Grafana\Token;
 
 $config = Config::getConfig();
 
