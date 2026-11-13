@@ -47,7 +47,7 @@ if (!empty($_POST['add_grant'])) {
     if (
         $uuid !== ''
         && in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true)
-        && $actorId > 0
+        && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
     ) {
         DashboardRight::addGrant($uuid, $actorType, $actorId);
     }
@@ -66,7 +66,10 @@ if (!empty($_POST['add_default_tab'])) {
     $actorType = $_POST['actor_type'] ?? '';
     $actorId   = (int) ($_POST['actor_id'] ?? 0);
 
-    if (in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true) && $actorId > 0) {
+    if (
+        in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true)
+        && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
+    ) {
         DashboardRight::addDefaultTabActor($actorType, $actorId);
     }
     Html::back();
@@ -87,7 +90,7 @@ if (!empty($_POST['add_default_dashboard'])) {
 
     if (
         in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true)
-        && $actorId > 0
+        && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
         && $uuid !== ''
     ) {
         DashboardRight::addDefaultDashboardActor($actorType, $actorId, $uuid);

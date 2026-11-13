@@ -485,10 +485,15 @@ class DashboardRight extends CommonDBTM
         $profileId = (int) ($_SESSION['glpiactiveprofile']['id'] ?? 0);
         $entityId  = (int) ($_SESSION['glpiactive_entity'] ?? 0);
 
+        // A grant on a parent entity (or the root entity, id 0) must reach its
+        // children too, not just an exact match on the active entity.
+        $entityIds             = getAncestorsOf('glpi_entities', $entityId);
+        $entityIds[$entityId] = $entityId;
+
         $conditions = [
             ['actor_type' => 'User',    'actor_id' => $userId],
             ['actor_type' => 'Profile', 'actor_id' => $profileId],
-            ['actor_type' => 'Entity',  'actor_id' => $entityId],
+            ['actor_type' => 'Entity',  'actor_id' => $entityIds],
         ];
 
         if (!empty($groups)) {
