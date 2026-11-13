@@ -216,16 +216,6 @@ class APIClient extends CommonGLPI
         $http_code = $response->getStatusCode();
         $headers   = $response->getHeaders();
 
-        // check http errors
-        if (intval($http_code) >= 400) {
-            $this->last_error = [
-                'title'     => 'Grafana API error',
-                'exception' => 'HTTP ' . $http_code . ' — ' . $response->getReasonPhrase(),
-                'response'  => substr((string) $response->getBody(), 0, 500),
-            ];
-            return false;
-        }
-
         // cast body as string, guzzle return streams
         $json = (string) $response->getBody();
         $data = json_decode($json, true);
