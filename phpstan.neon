@@ -1,5 +1,6 @@
 includes:
 	- vendor/glpi-project/phpstan-glpi/extension.neon
+	- vendor/phpstan/phpstan-deprecation-rules/rules.neon
 
 parameters:
     level: 0

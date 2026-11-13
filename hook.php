@@ -29,6 +29,7 @@
  */
 
 use Config as GlpiConfig;
+use Glpi\Message\MessageType;
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\Token;
 
@@ -141,7 +142,7 @@ function plugin_grafana_install()
             $migration->displayMessage('Grafana plugin: generating RSA key pair');
             $key_pair = Token::generateKeyPair();
             if ($key_pair === false) {
-                $migration->displayWarning('Grafana plugin: could not generate RSA key pair. ' . openssl_error_string());
+                $migration->addMessage(MessageType::Notice, 'Grafana plugin: could not generate RSA key pair. ' . openssl_error_string());
                 return false;
             }
             $private_key = $key_pair['private_key'];

@@ -28,18 +28,29 @@
  * -------------------------------------------------------------------------
  */
 
-global $CFG_GLPI, $PLUGIN_HOOKS;
+use Glpi\Kernel\Kernel;
 
-if (!defined('GLPI_ROOT')) {
-    define('GLPI_ROOT', __DIR__ . '/../../../');
-}
+// In GLPI 11, GLPI_ROOT is defined by the core's own autoload — it can't be
+// predefined here.
+$glpi_root = dirname(__DIR__, 3);
+
 define('GLPI_LOG_DIR', __DIR__ . '/files/_logs');
-
-define('TU_USER', 'glpi');
-define('TU_PASS', 'glpi');
 define('GLPI_LOG_LVL', 'DEBUG');
 
-require GLPI_ROOT . '/inc/includes.php';
+// TU_USER is deliberately not defined: if set, GLPI 11 skips
+// config/local_define.php and tests would run against a different config
+// than the webserver the functional tests hit.
+
+require $glpi_root . '/vendor/autoload.php';
+
+// inc/includes.php no longer bootstraps anything in GLPI 11 — the kernel has
+// to be booted explicitly, same as bin/console does.
+// PHPUnit includes this file from inside a function: without "global", $kernel
+// would stay local and core code that looks it up as a global (isAPI(),
+// User::update()) would fail.
+global $kernel;
+$kernel = new Kernel();
+$kernel->boot();
 
 if (!Plugin::isPluginActive("grafana")) {
     throw new RuntimeException("Plugin grafana is not active in the test database");

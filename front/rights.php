@@ -31,9 +31,11 @@
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\APIClient;
 use Glpi\Application\View\TemplateRenderer;
-use Plugin;
 
 include('../../../inc/includes.php');
+
+/** @var array $CFG_GLPI */
+global $CFG_GLPI;
 
 Session::checkRight('config', UPDATE);
 
@@ -145,8 +147,8 @@ TemplateRenderer::getInstance()->display('@grafana/rights.html.twig', [
     'actor_types'              => DashboardRight::getActorTypes(),
     'default_tab_actors'       => DashboardRight::getDefaultTabActors(),
     'default_dashboard_actors' => $defaultDashboardActors,
-    'form_url'                 => Plugin::getWebDir('grafana') . '/front/rights.php',
-    'ajax_url'                 => Plugin::getWebDir('grafana') . '/ajax/rights.php',
+    'form_url'                 => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/rights.php',
+    'ajax_url'                 => $CFG_GLPI['root_doc'] . '/plugins/grafana/ajax/rights.php',
     'config_url'               => $configUrl,
 ]);
 
