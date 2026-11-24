@@ -54,6 +54,11 @@ if (empty($config['private_key']) || empty($config['public_key'])) {
     return;
 }
 
-echo json_encode([
-    'token' => Token::mint($config),
-]);
+$token = Token::mint($config);
+if ($token === false) {
+    header($_SERVER['SERVER_PROTOCOL'] . ' 502 Bad Gateway', true, 502);
+    echo json_encode(['error' => 'Could not resolve your Grafana account. Contact an administrator.']);
+    return;
+}
+
+echo json_encode(['token' => $token]);

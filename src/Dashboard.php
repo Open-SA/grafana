@@ -182,6 +182,14 @@ class Dashboard extends CommonDBTM
         }
 
         $token_string = Token::mint($config);
+        if ($token_string === false) {
+            $message = __('Could not resolve your Grafana account. Contact an administrator.', 'grafana');
+            TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
+                'dropdown'  => $dropdown,
+                'api_error' => ['exception' => $message],
+            ]);
+            return;
+        }
 
         $currentDashboard = current(array_filter($dashboards, function ($dashboard) use ($currentUuid) {
             return $dashboard['id'] == $currentUuid;
