@@ -47,21 +47,26 @@ class UserMapping
     }
 
     /**
-     * Resolve the Grafana username for a GLPI user, provisioning a dedicated
-     * Grafana account on first call if none is mapped yet.
+     * Resolve the Grafana account mapping for a GLPI user, provisioning a
+     * dedicated Grafana account on first call if none is mapped yet.
      *
-     * @return string|null the Grafana login, or null if provisioning failed
-     *                      (eg. the Grafana API is unreachable or the
-     *                      configured credential lacks Grafana Admin rights)
+     * @return array{id: int, users_id: int, grafana_user_id: int, grafana_username: string}|null
+     *               null if provisioning failed (eg. the Grafana API is
+     *               unreachable or the configured credential lacks Grafana
+     *               Admin rights)
      */
-    public static function ensureAccount(int $usersId): ?string
+    public static function ensureAccount(int $usersId): ?array
     {
         $existing = self::getForUser($usersId);
         if ($existing !== null) {
-            return $existing['grafana_username'];
+            return $existing;
         }
 
-        return self::provisionAccount($usersId);
+        if (!self::provisionAccount($usersId)) {
+            return null;
+        }
+
+        return self::getForUser($usersId);
     }
 
     /**
@@ -90,33 +95,31 @@ class UserMapping
         return null;
     }
 
-    private static function provisionAccount(int $usersId): ?string
+    private static function provisionAccount(int $usersId): bool
     {
         $user = new User();
         if (!$user->getFromDB($usersId)) {
-            return null;
+            return false;
         }
 
         $login = $user->fields['name'] ?? '';
         if ($login === '') {
-            return null;
+            return false;
         }
 
         $grafanaUserId = self::createOrAdoptGrafanaUser(new APIClient(), $user, $login);
         if ($grafanaUserId === null) {
-            return null;
+            return false;
         }
 
         /** @var \DBmysql $DB */
         global $DB;
 
-        $DB->insert(self::getTable(), [
+        return (bool) $DB->insert(self::getTable(), [
             'users_id'         => $usersId,
             'grafana_user_id'  => $grafanaUserId,
             'grafana_username' => $login,
         ]);
-
-        return $login;
     }
 
     /**

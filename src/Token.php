@@ -143,6 +143,8 @@ class Token
             return $config['username'];
         }
 
-        return UserMapping::ensureAccount((int) Session::getLoginUserID());
+        $mapping = UserMapping::ensureAccount((int) Session::getLoginUserID());
+
+        return $mapping['grafana_username'] ?? null;
     }
 }
