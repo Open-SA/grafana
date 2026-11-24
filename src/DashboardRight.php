@@ -170,6 +170,30 @@ class DashboardRight extends CommonDBTM
         return $right->delete(['id' => $id]);
     }
 
+    /**
+     * The dashboard a grant row belongs to. removeGrant() only takes the row
+     * id, so callers that need to resync that dashboard's Grafana
+     * permissions afterwards must look this up before deleting.
+     */
+    public static function getDashboardUuidForGrant(int $id): ?string
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $iterator = $DB->request([
+            'SELECT' => 'dashboard_uuid',
+            'FROM'   => self::getTable(),
+            'WHERE'  => ['id' => $id],
+            'LIMIT'  => 1,
+        ]);
+
+        foreach ($iterator as $row) {
+            return $row['dashboard_uuid'];
+        }
+
+        return null;
+    }
+
     // ── Default tab actors ────────────────────────────────────────────────
 
     public static function getDefaultTabTable(): string

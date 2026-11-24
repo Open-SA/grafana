@@ -30,6 +30,7 @@
 
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\APIClient;
+use GlpiPlugin\Grafana\PermissionSync;
 use Glpi\Application\View\TemplateRenderer;
 
 include('../../../inc/includes.php');
@@ -50,6 +51,16 @@ if (!empty($_POST['add_grant'])) {
         && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
     ) {
         DashboardRight::addGrant($uuid, $actorType, $actorId);
+
+        // A deliberate single admin action, not a burst of GLPI-side
+        // membership changes — sync this one dashboard right now rather
+        // than waiting for the cron-drained queue (that one's for
+        // Profile_User/Group_User changes, see pieces 6/7). No-ops outside
+        // auth_mode = per_user.
+        if (!PermissionSync::syncDashboard($uuid)) {
+            $message = __('Saved in GLPI, but pushing it to Grafana failed — check the API connection.', 'grafana');
+            Session::addMessageAfterRedirect($message, false, WARNING);
+        }
     }
     Html::back();
 }
@@ -57,7 +68,16 @@ if (!empty($_POST['add_grant'])) {
 if (!empty($_POST['delete_grant'])) {
     $grantId = (int) ($_POST['grant_id'] ?? 0);
     if ($grantId > 0) {
+        $uuid = DashboardRight::getDashboardUuidForGrant($grantId);
         DashboardRight::removeGrant($grantId);
+
+        if ($uuid !== null && !PermissionSync::syncDashboard($uuid)) {
+            Session::addMessageAfterRedirect(
+                __('Removed in GLPI, but updating Grafana failed — check the API connection.', 'grafana'),
+                false,
+                WARNING,
+            );
+        }
     }
     Html::back();
 }
