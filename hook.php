@@ -172,15 +172,23 @@ function plugin_grafana_install()
     // Only insert missing keys — setConfigurationValues does an upsert, so we
     // must guard existing values to avoid wiping the config on upgrade.
     $existing = GlpiConfig::getConfigurationValues('plugin:grafana');
+
+    // 'url' has existed since the plugin's very first version, so its
+    // absence means there is no prior config row at all — a real fresh
+    // install, not an upgrade. Only a fresh install gets the secure
+    // defaults (per_user + proxy): an upgrade must keep behaving exactly
+    // as it did before, since the admin never opted into either.
+    $isFreshInstall = !array_key_exists('url', $existing);
+
     foreach (
         [
             'url'                => '',
             'token'              => '',
             'username'           => '',
             'token_lifetime'     => 10,
-            'auth_mode'          => 'legacy',
+            'auth_mode'          => $isFreshInstall ? 'per_user' : 'legacy',
             'sync_pending_since' => '',
-            'proxy_enabled'      => 0,
+            'proxy_enabled'      => $isFreshInstall ? 1 : 0,
             'proxy_embed_path'   => '/embed',
         ] as $key => $default
     ) {
