@@ -85,12 +85,7 @@ class PermissionSync
         }
 
         $uuids = DashboardRight::getAllGrantedDashboardUuids();
-        $ok    = true;
-        foreach ($uuids as $uuid) {
-            if (!self::syncDashboard($uuid)) {
-                $ok = false;
-            }
-        }
+        $ok    = self::syncUuids($uuids);
         $task->addVolume(count($uuids));
 
         // Only clear if nothing marked the queue dirty again while this
@@ -102,6 +97,32 @@ class PermissionSync
         }
 
         return $ok ? 1 : -1;
+    }
+
+    /**
+     * Resync every dashboard with at least one grant, right now. Used both
+     * by the legacy -> per_user migration trigger
+     * (front/config.form.php) and, via syncUuids(), by the cron drain
+     * (cronSyncPermissions()).
+     */
+    public static function syncAll(): bool
+    {
+        return self::syncUuids(DashboardRight::getAllGrantedDashboardUuids());
+    }
+
+    /**
+     * @param string[] $dashboardUuids
+     */
+    private static function syncUuids(array $dashboardUuids): bool
+    {
+        $ok = true;
+        foreach ($dashboardUuids as $uuid) {
+            if (!self::syncDashboard($uuid)) {
+                $ok = false;
+            }
+        }
+
+        return $ok;
     }
 
     /**
