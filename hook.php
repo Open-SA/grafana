@@ -148,6 +148,7 @@ function plugin_grafana_install()
             'token'          => '',
             'username'       => '',
             'token_lifetime' => 10,
+            'auth_mode'      => 'legacy',
         ] as $key => $default
     ) {
         if (!array_key_exists($key, $existing)) {

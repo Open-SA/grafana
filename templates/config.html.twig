@@ -40,6 +40,7 @@
  #   api_status      array|null   label => bool map of API health checks
  #   last_error      array|null   Last API error (keys: exception, …)
  #   dashboards_url  string       URL of front/dashboards.php
+ #   auth_modes      array        value => translated label, for the auth_mode select
  # -------------------------------------------------------------------------
  #}
 
@@ -143,6 +144,21 @@
                         <i class="ti ti-eye" id="password_eye_icon"></i>
                     </button>
                 </div>
+            </div>
+
+            {# --- Auth mode --- #}
+            <div class="grafana_field">
+                <label class="grafana_label" for="grafanaconfig_auth_mode">
+                    {{ __('Authentication mode', 'grafana') }}
+                </label>
+                <select name="auth_mode" class="form-select grafana_control" id="grafanaconfig_auth_mode">
+                    {% for value, label in auth_modes %}
+                        <option value="{{ value }}" {{ (current_config.auth_mode ?? 'legacy') == value ? 'selected' : '' }}>
+                            {{ label }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <small class="text-muted">{{ __('"One Grafana account per GLPI user" removes the shared-account risk described above, but requires the configured Grafana user to have Grafana Admin privileges.', 'grafana') }}</small>
             </div>
 
             {# --- JWKS URL (read-only with copy button) --- #}

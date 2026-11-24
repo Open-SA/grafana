@@ -117,6 +117,7 @@ class Config extends CommonDBTM
             'dashboards_url'  => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/dashboards.php',
             'rights_url'      => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/rights.php',
             'url_params_pool' => self::getUrlParamsPool(),
+            'auth_modes'      => self::getAuthModes(),
         ]);
 
         return true;
@@ -143,6 +144,24 @@ class Config extends CommonDBTM
     }
 
     /**
+     * Valid `auth_mode` values and their translated labels.
+     *
+     * - legacy: every GLPI user authenticates to Grafana as the single
+     *   configured Grafana user — the current/original behaviour.
+     * - per_user: each GLPI user gets its own Grafana account, with
+     *   permissions mirrored from this plugin's dashboard grants.
+     *
+     * @return array<string, string>
+     */
+    public static function getAuthModes(): array
+    {
+        return [
+            'legacy'   => __('Legacy (single shared Grafana account)', 'grafana'),
+            'per_user' => __('One Grafana account per GLPI user', 'grafana'),
+        ];
+    }
+
+    /**
      * Hook called when updating plugin configuration.
      *
      * @param array $input
@@ -159,6 +178,10 @@ class Config extends CommonDBTM
 
         if (isset($input['token_lifetime'])) {
             $input['token_lifetime'] = max(3, (int) $input['token_lifetime']);
+        }
+
+        if (isset($input['auth_mode']) && !array_key_exists($input['auth_mode'], self::getAuthModes())) {
+            unset($input['auth_mode']);
         }
 
         if (!empty($input['url']) && !\Toolbox::isValidWebUrl($input['url'])) {

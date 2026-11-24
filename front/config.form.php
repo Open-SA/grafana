@@ -87,6 +87,13 @@ if (isset($_REQUEST["empty_button"])) {
         $input['password'] = $_POST['password'];
     }
 
+    // Only accept a known auth_mode value — anything else (tampering, a
+    // stale form from a previous version) is silently ignored rather than
+    // stored, leaving the previously saved value untouched.
+    if (isset($_POST['auth_mode']) && array_key_exists($_POST['auth_mode'], GrafanaConfig::getAuthModes())) {
+        $input['auth_mode'] = $_POST['auth_mode'];
+    }
+
     if (!empty($input['url']) && !Toolbox::isValidWebUrl($input['url'])) {
         Session::addMessageAfterRedirect(
             __('Invalid Grafana URL: must be a valid http or https URL.', 'grafana'),
