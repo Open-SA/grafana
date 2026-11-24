@@ -33,8 +33,10 @@
 use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\Dashboard;
 use GlpiPlugin\Grafana\DashboardRight;
+use GlpiPlugin\Grafana\SyncQueue;
 use Glpi\Http\Firewall;
 use Glpi\Http\SessionManager;
+use Glpi\Plugin\Hooks;
 
 require_once __DIR__ . '/src/Config.php';
 
@@ -81,8 +83,25 @@ function plugin_init_grafana()
     $PLUGIN_HOOKS['csrf_compliant']['grafana'] = true;
     $PLUGIN_HOOKS['secured_configs']['grafana'] = ['password', 'private_key'];
 
-    // don't load hooks if plugin not enabled (or glpi not logged)
-    if (!Plugin::isPluginActive('grafana') || !Session::getLoginUserID()) {
+    if (!Plugin::isPluginActive('grafana')) {
+        return;
+    }
+
+    // Registered unconditionally here — no Session::getLoginUserID() guard
+    // like the UI-only hooks below — because a Profile_User/Group_User
+    // change made without an interactive session (REST API, console, an SSO
+    // sync job) must still mark the sync queue dirty, or per_user mode's
+    // Grafana permissions would silently drift without anyone noticing.
+    // Profile_User also covers entity scoping: a user's entity for rights
+    // purposes lives on its entities_id column, there is no separate field.
+    foreach (['Profile_User', 'Group_User'] as $itemtype) {
+        $PLUGIN_HOOKS[Hooks::ITEM_ADD]['grafana'][$itemtype]    = 'plugin_grafana_membership_changed';
+        $PLUGIN_HOOKS[Hooks::ITEM_UPDATE]['grafana'][$itemtype] = 'plugin_grafana_membership_changed';
+        $PLUGIN_HOOKS[Hooks::ITEM_PURGE]['grafana'][$itemtype]  = 'plugin_grafana_membership_changed';
+    }
+
+    // don't load the rest (UI-only hooks) if glpi not logged
+    if (!Session::getLoginUserID()) {
         return;
     }
 
@@ -144,6 +163,16 @@ function plugin_grafana_post_init(): void
     if (DashboardRight::isDefaultTabForUser((int) Session::getLoginUserID())) {
         Session::setActiveTab('central', 'GlpiPlugin\Grafana\Dashboard$1');
     }
+}
+
+/**
+ * Called on any Profile_User/Group_User add/update/purge. Only marks the
+ * sync queue dirty — never pushes to Grafana itself, so a mass action
+ * touching hundreds of rows in one request stays cheap (see SyncQueue).
+ */
+function plugin_grafana_membership_changed($item): void
+{
+    SyncQueue::markDirty();
 }
 
 function plugin_grafana_recursive_remove_empty($haystack)

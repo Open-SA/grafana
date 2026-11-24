@@ -164,11 +164,12 @@ function plugin_grafana_install()
     $existing = GlpiConfig::getConfigurationValues('plugin:grafana');
     foreach (
         [
-            'url'            => '',
-            'token'          => '',
-            'username'       => '',
-            'token_lifetime' => 10,
-            'auth_mode'      => 'legacy',
+            'url'                => '',
+            'token'              => '',
+            'username'           => '',
+            'token_lifetime'     => 10,
+            'auth_mode'          => 'legacy',
+            'sync_pending_since' => '',
         ] as $key => $default
     ) {
         if (!array_key_exists($key, $existing)) {
