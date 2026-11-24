@@ -116,6 +116,8 @@ Available variables:
 
 To use them in Grafana, create dashboard variables with the same names (without the `var-` prefix).
 
+> **Note:** These variables are plain Grafana templating inputs, sent as URL query parameters — they are not an access control mechanism. Grafana does not verify that the value in the URL matches the user who's actually viewing it; it just uses it to filter or personalize the dashboard's panels, the same way any other dashboard variable works. If a dashboard uses one of these variables to restrict what data a panel shows (e.g. filtering by entity), that restriction needs to be enforced on the Grafana/data-source side (e.g. through the account's own data permissions), not assumed from the value GLPI happened to send.
+
 ### Permissions configuration
 
 Once everything is configured, click the **Permissions** button on the plugin configuration page to open the permissions management page.
@@ -360,6 +362,8 @@ Variables disponibles:
 | `var-glpi_language` | Idioma |
 
 Para usarlas en Grafana, crear variables de dashboard con los mismos nombres (sin el prefijo `var-`).
+
+> **Nota:** Estas variables son simples parámetros de templating de Grafana, enviados como query params en la URL — no son un mecanismo de control de acceso. Grafana no verifica que el valor de la URL corresponda al usuario que realmente está viendo el panel; simplemente lo usa para filtrar o personalizar los paneles del dashboard, igual que cualquier otra variable de dashboard. Si un panel usa alguna de estas variables para restringir qué datos muestra (por ejemplo, filtrando por entidad), esa restricción tiene que estar garantizada del lado de Grafana/el data source (por ejemplo, con los permisos de datos propios de la cuenta), y no asumirse a partir del valor que GLPI haya enviado.
 
 ### Configuración de permisos
 
