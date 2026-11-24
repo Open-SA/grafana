@@ -114,6 +114,36 @@ class DashboardRight extends CommonDBTM
     }
 
     /**
+     * Every dashboard_uuid with at least one grant — the universe a full
+     * permission resync needs to cover (PermissionSync::syncAllDashboards()),
+     * without depending on Grafana's own dashboard listing API for it.
+     *
+     * @return string[]
+     */
+    public static function getAllGrantedDashboardUuids(): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        if (!$DB->tableExists(self::getTable())) {
+            return [];
+        }
+
+        $iterator = $DB->request([
+            'SELECT'   => 'dashboard_uuid',
+            'DISTINCT' => true,
+            'FROM'     => self::getTable(),
+        ]);
+
+        $uuids = [];
+        foreach ($iterator as $row) {
+            $uuids[] = $row['dashboard_uuid'];
+        }
+
+        return $uuids;
+    }
+
+    /**
      * All grants for a given dashboard, with resolved actor names.
      *
      * @return array<int, array{id: int, actor_type: string, actor_id: int, actor_name: string}>
@@ -168,6 +198,30 @@ class DashboardRight extends CommonDBTM
     {
         $right = new self();
         return $right->delete(['id' => $id]);
+    }
+
+    /**
+     * The dashboard a grant row belongs to. removeGrant() only takes the row
+     * id, so callers that need to resync that dashboard's Grafana
+     * permissions afterwards must look this up before deleting.
+     */
+    public static function getDashboardUuidForGrant(int $id): ?string
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        $iterator = $DB->request([
+            'SELECT' => 'dashboard_uuid',
+            'FROM'   => self::getTable(),
+            'WHERE'  => ['id' => $id],
+            'LIMIT'  => 1,
+        ]);
+
+        foreach ($iterator as $row) {
+            return $row['dashboard_uuid'];
+        }
+
+        return null;
     }
 
     // ── Default tab actors ────────────────────────────────────────────────

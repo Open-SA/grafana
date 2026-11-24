@@ -54,6 +54,14 @@ if (empty($config['private_key']) || empty($config['public_key'])) {
     return;
 }
 
-echo json_encode([
-    'token' => Token::mint($config),
-]);
+$token = Token::mint($config);
+if ($token === false) {
+    // Kept as generic here too, even though the JS caller currently ignores
+    // the body on error (see dashboard.html.twig's doRefresh()) — any end
+    // user can still open devtools and read a raw network response.
+    header($_SERVER['SERVER_PROTOCOL'] . ' 502 Bad Gateway', true, 502);
+    echo json_encode(['error' => "You don't have access to this dashboard yet."]);
+    return;
+}
+
+echo json_encode(['token' => $token]);

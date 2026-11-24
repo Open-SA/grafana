@@ -31,7 +31,9 @@
 use Config as GlpiConfig;
 use Glpi\Message\MessageType;
 use GlpiPlugin\Grafana\DashboardRight;
+use GlpiPlugin\Grafana\PermissionSync;
 use GlpiPlugin\Grafana\Token;
+use GlpiPlugin\Grafana\UserMapping;
 
 /**
  * Plugin install process
@@ -137,17 +139,49 @@ function plugin_grafana_install()
         $DB->doQuery($query);
     }
 
+    // Grafana account mapping — one row per GLPI user with an actual
+    // Grafana account, for auth_mode = per_user. Rows are lazy-provisioned
+    // (UserMapping::ensureAccount()), never created up front for every GLPI
+    // user, so this table starts empty.
+    $usersTable = UserMapping::getTable();
+    if (!$DB->tableExists($usersTable)) {
+        $migration->displayMessage("Installing $usersTable");
+
+        $query = "CREATE TABLE IF NOT EXISTS `$usersTable` (
+                     `id` int {$default_key_sign} NOT NULL AUTO_INCREMENT,
+                     `users_id` int {$default_key_sign} NOT NULL,
+                     `grafana_user_id` int {$default_key_sign} NOT NULL,
+                     `grafana_username` varchar(255) NOT NULL,
+                     PRIMARY KEY (`id`),
+                     UNIQUE KEY `users_id` (`users_id`)
+                  ) ENGINE=InnoDB DEFAULT CHARSET={$default_charset} COLLATE={$default_collation} ROW_FORMAT=DYNAMIC;";
+        $DB->doQuery($query);
+    }
+
     $migration->executeMigration();
+
+    // Drains SyncQueue (piece 6) — register() itself no-ops if already
+    // registered, so this is safe to run again on every upgrade.
+    CronTask::register(
+        PermissionSync::class,
+        'syncpermissions',
+        MINUTE_TIMESTAMP,
+        ['state' => CronTask::STATE_WAITING],
+    );
 
     // Only insert missing keys — setConfigurationValues does an upsert, so we
     // must guard existing values to avoid wiping the config on upgrade.
     $existing = GlpiConfig::getConfigurationValues('plugin:grafana');
     foreach (
         [
-            'url'            => '',
-            'token'          => '',
-            'username'       => '',
-            'token_lifetime' => 10,
+            'url'                => '',
+            'token'              => '',
+            'username'           => '',
+            'token_lifetime'     => 10,
+            'auth_mode'          => 'legacy',
+            'sync_pending_since' => '',
+            'proxy_enabled'      => 0,
+            'proxy_embed_path'   => '/embed',
         ] as $key => $default
     ) {
         if (!array_key_exists($key, $existing)) {
@@ -212,10 +246,13 @@ function plugin_grafana_uninstall()
     $config = new GlpiConfig();
     $config->deleteByCriteria(['context' => 'plugin:grafana']);
 
+    CronTask::unregister('grafana');
+
     $DB->dropTable(DashboardRight::getTable(), true);
     $DB->dropTable('glpi_plugin_grafana_defaulttabs', true);
     $DB->dropTable('glpi_plugin_grafana_defaultdashboards', true);
     $DB->dropTable('glpi_plugin_grafana_profilerights', true);
+    $DB->dropTable(UserMapping::getTable(), true);
 
     // Clean up legacy key files if they were not migrated to the database
     $keysDir = GLPI_PLUGIN_DOC_DIR . '/grafana/keys';

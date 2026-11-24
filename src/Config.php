@@ -61,6 +61,24 @@ class Config extends CommonDBTM
         return GlpiConfig::getConfigurationValues($from);
     }
 
+    /**
+     * Normalize the proxy embed path an admin typed in — mirrors whatever
+     * nginx/apache location they set up themselves (see README), the
+     * plugin has no way to discover or validate it beyond basic shape.
+     * Leading slash, no trailing slash, empty stays empty.
+     */
+    public static function normalizeEmbedPath(string $path): string
+    {
+        $path = trim($path);
+        if ($path === '') {
+            return '';
+        }
+
+        $path = '/' . ltrim($path, '/');
+
+        return rtrim($path, '/');
+    }
+
     public function getTabNameForItem(CommonGLPI $item, $withtemplate = 0)
     {
         switch ($item->getType()) {
@@ -117,6 +135,7 @@ class Config extends CommonDBTM
             'dashboards_url'  => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/dashboards.php',
             'rights_url'      => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/rights.php',
             'url_params_pool' => self::getUrlParamsPool(),
+            'auth_modes'      => self::getAuthModes(),
         ]);
 
         return true;
@@ -143,6 +162,24 @@ class Config extends CommonDBTM
     }
 
     /**
+     * Valid `auth_mode` values and their translated labels.
+     *
+     * - legacy: every GLPI user authenticates to Grafana as the single
+     *   configured Grafana user — the current/original behaviour.
+     * - per_user: each GLPI user gets its own Grafana account, with
+     *   permissions mirrored from this plugin's dashboard grants.
+     *
+     * @return array<string, string>
+     */
+    public static function getAuthModes(): array
+    {
+        return [
+            'legacy'   => __('Legacy (single shared Grafana account)', 'grafana'),
+            'per_user' => __('One Grafana account per GLPI user', 'grafana'),
+        ];
+    }
+
+    /**
      * Hook called when updating plugin configuration.
      *
      * @param array $input
@@ -159,6 +196,14 @@ class Config extends CommonDBTM
 
         if (isset($input['token_lifetime'])) {
             $input['token_lifetime'] = max(3, (int) $input['token_lifetime']);
+        }
+
+        if (isset($input['proxy_embed_path'])) {
+            $input['proxy_embed_path'] = self::normalizeEmbedPath($input['proxy_embed_path']);
+        }
+
+        if (isset($input['auth_mode']) && !array_key_exists($input['auth_mode'], self::getAuthModes())) {
+            unset($input['auth_mode']);
         }
 
         if (!empty($input['url']) && !\Toolbox::isValidWebUrl($input['url'])) {

@@ -34,6 +34,7 @@ use GlpiPlugin\Grafana\Config as GrafanaConfig;
 use Session;
 use Config;
 use GlpiPlugin\Grafana\APIClient;
+use GlpiPlugin\Grafana\PermissionSync;
 use GlpiPlugin\Grafana\Token;
 
 include('../../../inc/includes.php');
@@ -74,9 +75,13 @@ if (isset($_REQUEST["empty_button"])) {
     );
     Html::back();
 } elseif (!empty($_POST["update"])) {
+    $previousAuthMode = GrafanaConfig::getConfig()['auth_mode'] ?? 'legacy';
+
     $input = [
-        'lightmode'      => (int) ($_POST['lightmode'] ?? 0),
-        'token_lifetime' => max(3, (int) ($_POST['token_lifetime'] ?? 10)),
+        'lightmode'        => (int) ($_POST['lightmode'] ?? 0),
+        'token_lifetime'   => max(3, (int) ($_POST['token_lifetime'] ?? 10)),
+        'proxy_enabled'    => (int) ($_POST['proxy_enabled'] ?? 0),
+        'proxy_embed_path' => GrafanaConfig::normalizeEmbedPath($_POST['proxy_embed_path'] ?? ''),
     ];
     foreach (['url', 'username'] as $field) {
         if (isset($_POST[$field])) {
@@ -85,6 +90,13 @@ if (isset($_REQUEST["empty_button"])) {
     }
     if (!empty($_POST['password'])) {
         $input['password'] = $_POST['password'];
+    }
+
+    // Only accept a known auth_mode value — anything else (tampering, a
+    // stale form from a previous version) is silently ignored rather than
+    // stored, leaving the previously saved value untouched.
+    if (isset($_POST['auth_mode']) && array_key_exists($_POST['auth_mode'], GrafanaConfig::getAuthModes())) {
+        $input['auth_mode'] = $_POST['auth_mode'];
     }
 
     if (!empty($input['url']) && !Toolbox::isValidWebUrl($input['url'])) {
@@ -113,6 +125,25 @@ if (isset($_REQUEST["empty_button"])) {
     }
 
     Config::setConfigurationValues('plugin:grafana', $input);
+
+    // Migration trigger (piece 8): only on the actual legacy -> per_user
+    // transition, not on every save while already in per_user mode — this
+    // is a one-time catch-up so existing grants are reflected in Grafana
+    // from the moment the mode switches, instead of waiting for the next
+    // membership change to happen to notice anything is out of sync.
+    $newAuthMode = $input['auth_mode'] ?? $previousAuthMode;
+    if ($newAuthMode === 'per_user' && $previousAuthMode !== 'per_user') {
+        if (PermissionSync::syncAll()) {
+            Session::addMessageAfterRedirect(
+                __('Existing dashboard permissions were migrated to per-user mode.', 'grafana'),
+                false,
+                INFO,
+            );
+        } else {
+            $message = __('Switched to per-user mode but migration failed; save again to retry', 'grafana');
+            Session::addMessageAfterRedirect($message, false, WARNING);
+        }
+    }
 
     $mode = ($input['lightmode'] ?? 0) ? 'light' : 'dark';
     $apiclient = new APIClient();
