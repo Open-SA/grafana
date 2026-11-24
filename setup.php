@@ -67,6 +67,15 @@ function plugin_grafana_boot()
     // plugins; registrarlo en el init haría que cada fetch de las JWKS por parte de
     // Grafana abra una sesión igual.
     SessionManager::registerPluginStatelessPath('grafana', '#^/front/jwks\.php$#');
+
+    // auth_check.php: subrequest interna de auth_request (nginx) / mod_auth_request
+    // (apache) para el modo proxy (README). A diferencia de jwks.php, acá SÍ hace
+    // falta que la sesión de GLPI se abra normalmente (lee la cookie para decidir
+    // identidad) — solo se desactiva el chequeo de auth propio de GLPI, que
+    // redirigiría (302) a un usuario sin sesión en vez de devolver un 401 limpio,
+    // y auth_request de nginx trata cualquier código que no sea 2xx/401/403 como
+    // un error, no como "no autenticado".
+    Firewall::addPluginStrategyForLegacyScripts('grafana', '#^/front/auth_check\.php$#', Firewall::STRATEGY_NO_CHECK);
 }
 
 /**
