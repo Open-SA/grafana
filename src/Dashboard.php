@@ -171,27 +171,35 @@ class Dashboard extends CommonDBTM
             ],
         );
 
-        $config = Config::getConfig();
+        $config       = Config::getConfig();
+        $proxyEnabled = (bool) ($config['proxy_enabled'] ?? false);
 
-        if (empty($config['private_key']) || empty($config['public_key'])) {
-            TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
-                'dropdown'     => $dropdown,
-                'keys_missing' => true,
-            ]);
-            return;
-        }
+        // The reverse-proxy path (see README) asserts identity itself via
+        // the session cookie on every request — there is no JWT to mint, no
+        // RSA keys needed, and nothing to refresh client-side.
+        $token_string = false;
+        if (!$proxyEnabled) {
+            if (empty($config['private_key']) || empty($config['public_key'])) {
+                TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
+                    'dropdown'     => $dropdown,
+                    'keys_missing' => true,
+                ]);
+                return;
+            }
 
-        $token_string = Token::mint($config);
-        if ($token_string === false) {
-            // Not an API-failure message (api_error, below): this can reach a
-            // plain end user with no GLPI admin rights, so it stays generic —
-            // no mention of Grafana accounts, tokens, or anything internal.
-            $accessError = __("You don't have access to this dashboard yet. Contact an administrator.", 'grafana');
-            TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
-                'dropdown'     => $dropdown,
-                'access_error' => $accessError,
-            ]);
-            return;
+            $token_string = Token::mint($config);
+            if ($token_string === false) {
+                // Not an API-failure message (api_error, below): this can
+                // reach a plain end user with no GLPI admin rights, so it
+                // stays generic — no mention of Grafana accounts, tokens,
+                // or anything internal.
+                $accessError = __("You don't have access to this dashboard yet. Contact an administrator.", 'grafana');
+                TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
+                    'dropdown'     => $dropdown,
+                    'access_error' => $accessError,
+                ]);
+                return;
+            }
         }
 
         $currentDashboard = current(array_filter($dashboards, function ($dashboard) use ($currentUuid) {
@@ -199,6 +207,13 @@ class Dashboard extends CommonDBTM
         }));
         $dashboardUrl = $currentDashboard['url'];
         $url          = rtrim($config['url'], '/');
+        if ($proxyEnabled) {
+            // Mirrors whatever location path infra set up on their own
+            // nginx/Apache for the authenticated embed route (README) — the
+            // plugin can't discover or validate this beyond basic shape
+            // (see Config::normalizeEmbedPath()).
+            $url .= $config['proxy_embed_path'] ?? '';
+        }
 
         $scheme = parse_url($url, PHP_URL_SCHEME);
         if (!in_array($scheme, ['http', 'https'], true)) {
@@ -215,14 +230,22 @@ class Dashboard extends CommonDBTM
         // The kiosk parameter hides the Grafana header/footer so only the dashboard is shown
         $baseIframeUrl = $url . $dashboardUrl . '?kiosk' . Config::buildGrafanaUrlParams();
 
-        TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
+        $templateVars = [
             'dropdown'        => $dropdown,
             'keys_missing'    => false,
-            'iframe_src'      => $baseIframeUrl . '&auth_token=' . $token_string,
+            'proxy_enabled'   => $proxyEnabled,
             'base_iframe_url' => $baseIframeUrl,
-            'initial_token'   => $token_string,
-            'refresh_url'     => $CFG_GLPI['url_base'] . '/plugins/grafana/ajax/refresh_token.php',
-            'token_lifetime'  => max(3, (int) ($config['token_lifetime'] ?? 10)),
-        ]);
+        ];
+
+        if ($proxyEnabled) {
+            $templateVars['iframe_src'] = $baseIframeUrl;
+        } else {
+            $templateVars['iframe_src']     = $baseIframeUrl . '&auth_token=' . $token_string;
+            $templateVars['initial_token']  = $token_string;
+            $templateVars['refresh_url']    = $CFG_GLPI['url_base'] . '/plugins/grafana/ajax/refresh_token.php';
+            $templateVars['token_lifetime'] = max(3, (int) ($config['token_lifetime'] ?? 10));
+        }
+
+        TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', $templateVars);
     }
 }

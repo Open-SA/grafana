@@ -45,13 +45,19 @@
  #                           GLPI admin rights at all
  #   keys_missing    bool    True when RSA keys are absent — shows a warning
  #                           and skips the iframe block
- #   iframe_src      string  Initial full iframe URL (base URL + ?kiosk + &auth_token=…)
+ #   proxy_enabled   bool    When true, the reverse-proxy route asserts identity
+ #                           itself via the session cookie on every request — no
+ #                           token anywhere, no JS refresh block rendered at all,
+ #                           and initial_token/refresh_url/token_lifetime below
+ #                           are not passed
+ #   iframe_src      string  Initial full iframe URL — base URL + ?kiosk, plus
+ #                           &auth_token=… unless proxy_enabled
  #   base_iframe_url string  Base URL without auth_token (used by the JS refresh logic)
- #   initial_token   string  The JWT used to seed scheduleRefresh()
- #   refresh_url     string  Absolute URL of ajax/refresh_token.php
+ #   initial_token   string  The JWT used to seed scheduleRefresh() (absent if proxy_enabled)
+ #   refresh_url     string  Absolute URL of ajax/refresh_token.php (absent if proxy_enabled)
  #   token_lifetime  int     Configured token lifetime, in minutes — used as the
  #                           fallback refresh delay when a token's exp claim can't
- #                           be parsed
+ #                           be parsed (absent if proxy_enabled)
  # -------------------------------------------------------------------------
  #}
 
@@ -87,6 +93,7 @@
 {% else %}
     <iframe src="{{ iframe_src }}" id="grafana_iframe" allowtransparency referrerpolicy="no-referrer"></iframe>
 
+    {% if not proxy_enabled %}
     <script>
     (function () {
         var baseIframeUrl = '{{ base_iframe_url|e('js') }}';
@@ -156,4 +163,5 @@
         scheduleRefresh('{{ initial_token|e('js') }}');
     }());
     </script>
+    {% endif %}
 {% endif %}

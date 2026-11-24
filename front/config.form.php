@@ -78,8 +78,10 @@ if (isset($_REQUEST["empty_button"])) {
     $previousAuthMode = GrafanaConfig::getConfig()['auth_mode'] ?? 'legacy';
 
     $input = [
-        'lightmode'      => (int) ($_POST['lightmode'] ?? 0),
-        'token_lifetime' => max(3, (int) ($_POST['token_lifetime'] ?? 10)),
+        'lightmode'        => (int) ($_POST['lightmode'] ?? 0),
+        'token_lifetime'   => max(3, (int) ($_POST['token_lifetime'] ?? 10)),
+        'proxy_enabled'    => (int) ($_POST['proxy_enabled'] ?? 0),
+        'proxy_embed_path' => GrafanaConfig::normalizeEmbedPath($_POST['proxy_embed_path'] ?? ''),
     ];
     foreach (['url', 'username'] as $field) {
         if (isset($_POST[$field])) {

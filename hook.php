@@ -180,6 +180,8 @@ function plugin_grafana_install()
             'token_lifetime'     => 10,
             'auth_mode'          => 'legacy',
             'sync_pending_since' => '',
+            'proxy_enabled'      => 0,
+            'proxy_embed_path'   => '/embed',
         ] as $key => $default
     ) {
         if (!array_key_exists($key, $existing)) {
