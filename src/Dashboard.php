@@ -183,10 +183,13 @@ class Dashboard extends CommonDBTM
 
         $token_string = Token::mint($config);
         if ($token_string === false) {
-            $message = __('Could not resolve your Grafana account. Contact an administrator.', 'grafana');
+            // Not an API-failure message (api_error, below): this can reach a
+            // plain end user with no GLPI admin rights, so it stays generic —
+            // no mention of Grafana accounts, tokens, or anything internal.
+            $accessError = __("You don't have access to this dashboard yet. Contact an administrator.", 'grafana');
             TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
-                'dropdown'  => $dropdown,
-                'api_error' => ['exception' => $message],
+                'dropdown'     => $dropdown,
+                'access_error' => $accessError,
             ]);
             return;
         }
