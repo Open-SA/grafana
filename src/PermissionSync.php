@@ -30,6 +30,8 @@
 
 namespace GlpiPlugin\Grafana;
 
+use CronTask;
+
 /**
  * Mirrors this plugin's DashboardRight grants (User/Group/Profile/Entity)
  * onto real per-user Grafana dashboard permissions, for auth_mode =
@@ -44,6 +46,64 @@ namespace GlpiPlugin\Grafana;
  */
 class PermissionSync
 {
+    /**
+     * Cron task info shown in Setup > Automatic actions.
+     *
+     * @return array{description?: string}
+     */
+    public static function cronInfo(string $name): array
+    {
+        return match ($name) {
+            'syncpermissions' => [
+                'description' => __('Sync Grafana dashboard permissions (per_user auth mode)', 'grafana'),
+            ],
+            default => [],
+        };
+    }
+
+    /**
+     * Drains SyncQueue: when a Profile_User/Group_User change is pending,
+     * recomputes and pushes every dashboard-with-grants' permissions from
+     * current GLPI state. No-op outside auth_mode = per_user.
+     *
+     * @return int -1 on error, 0 if nothing was pending, 1 on success
+     */
+    public static function cronSyncPermissions(CronTask $task): int
+    {
+        $markedAt = SyncQueue::markedSince();
+        if ($markedAt === null) {
+            return 0;
+        }
+
+        $config = Config::getConfig();
+        if (($config['auth_mode'] ?? 'legacy') !== 'per_user') {
+            // Nothing to sync in legacy mode — clear so a stale flag (eg.
+            // from before an admin switched back to legacy) doesn't make
+            // this run forever for no reason.
+            SyncQueue::clear();
+            return 0;
+        }
+
+        $uuids = DashboardRight::getAllGrantedDashboardUuids();
+        $ok    = true;
+        foreach ($uuids as $uuid) {
+            if (!self::syncDashboard($uuid)) {
+                $ok = false;
+            }
+        }
+        $task->addVolume(count($uuids));
+
+        // Only clear if nothing marked the queue dirty again while this
+        // ran: if the stored timestamp moved past what we read at the
+        // start, a membership change happened mid-run and must wait for
+        // the next tick rather than being silently dropped.
+        if ($ok && SyncQueue::markedSince() === $markedAt) {
+            SyncQueue::clear();
+        }
+
+        return $ok ? 1 : -1;
+    }
+
     /**
      * Recompute and push the full set of Grafana permissions for one
      * dashboard. No-op outside auth_mode = per_user — in legacy mode there

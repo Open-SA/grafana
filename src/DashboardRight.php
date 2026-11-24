@@ -114,6 +114,36 @@ class DashboardRight extends CommonDBTM
     }
 
     /**
+     * Every dashboard_uuid with at least one grant — the universe a full
+     * permission resync needs to cover (PermissionSync::syncAllDashboards()),
+     * without depending on Grafana's own dashboard listing API for it.
+     *
+     * @return string[]
+     */
+    public static function getAllGrantedDashboardUuids(): array
+    {
+        /** @var \DBmysql $DB */
+        global $DB;
+
+        if (!$DB->tableExists(self::getTable())) {
+            return [];
+        }
+
+        $iterator = $DB->request([
+            'SELECT'   => 'dashboard_uuid',
+            'DISTINCT' => true,
+            'FROM'     => self::getTable(),
+        ]);
+
+        $uuids = [];
+        foreach ($iterator as $row) {
+            $uuids[] = $row['dashboard_uuid'];
+        }
+
+        return $uuids;
+    }
+
+    /**
      * All grants for a given dashboard, with resolved actor names.
      *
      * @return array<int, array{id: int, actor_type: string, actor_id: int, actor_name: string}>

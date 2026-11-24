@@ -31,6 +31,7 @@
 use Config as GlpiConfig;
 use Glpi\Message\MessageType;
 use GlpiPlugin\Grafana\DashboardRight;
+use GlpiPlugin\Grafana\PermissionSync;
 use GlpiPlugin\Grafana\Token;
 use GlpiPlugin\Grafana\UserMapping;
 
@@ -159,6 +160,15 @@ function plugin_grafana_install()
 
     $migration->executeMigration();
 
+    // Drains SyncQueue (piece 6) — register() itself no-ops if already
+    // registered, so this is safe to run again on every upgrade.
+    CronTask::register(
+        PermissionSync::class,
+        'syncpermissions',
+        MINUTE_TIMESTAMP,
+        ['state' => CronTask::STATE_WAITING],
+    );
+
     // Only insert missing keys — setConfigurationValues does an upsert, so we
     // must guard existing values to avoid wiping the config on upgrade.
     $existing = GlpiConfig::getConfigurationValues('plugin:grafana');
@@ -233,6 +243,8 @@ function plugin_grafana_uninstall()
     global $DB;
     $config = new GlpiConfig();
     $config->deleteByCriteria(['context' => 'plugin:grafana']);
+
+    CronTask::unregister('grafana');
 
     $DB->dropTable(DashboardRight::getTable(), true);
     $DB->dropTable('glpi_plugin_grafana_defaulttabs', true);

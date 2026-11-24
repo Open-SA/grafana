@@ -51,14 +51,14 @@ class SyncQueue
     /**
      * Called from the Profile_User/Group_User hooks. Never pushes to
      * Grafana itself — only the cron (piece 7) does that, so a burst of
-     * calls within one mass action stays cheap (config reads, no network).
+     * calls within one mass action stays cheap (a local config write each,
+     * no network call to Grafana). Always overwrites the timestamp, even if
+     * already dirty: this is what lets the cron tell apart "nothing changed
+     * since I started" from "something changed again while I was running" —
+     * see markedSince().
      */
     public static function markDirty(): void
     {
-        if (self::isDirty()) {
-            return;
-        }
-
         GlpiConfig::setConfigurationValues('plugin:grafana', [
             self::CONFIG_KEY => (string) time(),
         ]);
@@ -66,7 +66,18 @@ class SyncQueue
 
     public static function isDirty(): bool
     {
-        return (Config::getConfig()[self::CONFIG_KEY] ?? '') !== '';
+        return self::markedSince() !== null;
+    }
+
+    /**
+     * @return int|null unix timestamp of the last markDirty() call, or null
+     *                   if nothing is pending
+     */
+    public static function markedSince(): ?int
+    {
+        $value = Config::getConfig()[self::CONFIG_KEY] ?? '';
+
+        return $value !== '' ? (int) $value : null;
     }
 
     /**
