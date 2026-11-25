@@ -32,6 +32,7 @@ use Config as GlpiConfig;
 use Glpi\Message\MessageType;
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\PermissionSync;
+use GlpiPlugin\Grafana\PluginLog;
 use GlpiPlugin\Grafana\Token;
 use GlpiPlugin\Grafana\UserMapping;
 
@@ -179,6 +180,9 @@ function plugin_grafana_install()
     // defaults (per_user + proxy): an upgrade must keep behaving exactly
     // as it did before, since the admin never opted into either.
     $isFreshInstall = !array_key_exists('url', $existing);
+    PluginLog::info($isFreshInstall
+        ? 'Fresh install — defaulting to auth_mode=per_user with the reverse proxy enabled.'
+        : 'Upgrade of an existing install — keeping prior auth_mode/proxy settings untouched.');
 
     foreach (
         [
@@ -206,6 +210,7 @@ function plugin_grafana_install()
 
         if (file_exists($private_key_path) && file_exists($public_key_path)) {
             $migration->displayMessage('Grafana plugin: migrating RSA keys from files to database');
+            PluginLog::info('Migrated RSA signing keys from files to the database.');
             $private_key = file_get_contents($private_key_path);
             $public_key  = file_get_contents($public_key_path);
         } else {
@@ -213,8 +218,10 @@ function plugin_grafana_install()
             $key_pair = Token::generateKeyPair();
             if ($key_pair === false) {
                 $migration->addMessage(MessageType::Notice, 'Grafana plugin: could not generate RSA key pair. ' . openssl_error_string());
+                PluginLog::error('Could not generate RSA key pair: ' . openssl_error_string());
                 return false;
             }
+            PluginLog::info('Generated a new RSA signing key pair.');
             $private_key = $key_pair['private_key'];
             $public_key  = $key_pair['public_key'];
         }
@@ -251,6 +258,9 @@ function plugin_grafana_install()
 function plugin_grafana_uninstall()
 {
     global $DB;
+
+    PluginLog::info('Plugin uninstall started — deleting config, tables and any per-user Grafana account mappings.');
+
     $config = new GlpiConfig();
     $config->deleteByCriteria(['context' => 'plugin:grafana']);
 

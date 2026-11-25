@@ -35,6 +35,7 @@ use Session;
 use Config;
 use GlpiPlugin\Grafana\APIClient;
 use GlpiPlugin\Grafana\PermissionSync;
+use GlpiPlugin\Grafana\PluginLog;
 use GlpiPlugin\Grafana\Token;
 
 include('../../../inc/includes.php');
@@ -133,13 +134,17 @@ if (isset($_REQUEST["empty_button"])) {
     // membership change to happen to notice anything is out of sync.
     $newAuthMode = $input['auth_mode'] ?? $previousAuthMode;
     if ($newAuthMode === 'per_user' && $previousAuthMode !== 'per_user') {
+        PluginLog::info('Auth mode switched from legacy to per_user — running one-time permissions migration.');
+
         if (PermissionSync::syncAll()) {
+            PluginLog::info('Legacy -> per_user migration completed successfully.');
             Session::addMessageAfterRedirect(
                 __('Existing dashboard permissions were migrated to per-user mode.', 'grafana'),
                 false,
                 INFO,
             );
         } else {
+            PluginLog::error('Legacy -> per_user migration finished with at least one failed dashboard — see above.');
             $message = __('Switched to per-user mode but migration failed; save again to retry', 'grafana');
             Session::addMessageAfterRedirect($message, false, WARNING);
         }

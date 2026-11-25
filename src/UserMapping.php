@@ -109,17 +109,34 @@ class UserMapping
 
         $grafanaUserId = self::createOrAdoptGrafanaUser(new APIClient(), $user, $login);
         if ($grafanaUserId === null) {
+            PluginLog::error(sprintf(
+                'Could not provision a Grafana account for GLPI user #%d (login "%s") — see the API failure above.',
+                $usersId,
+                $login,
+            ));
+
             return false;
         }
 
         /** @var \DBmysql $DB */
         global $DB;
 
-        return (bool) $DB->insert(self::getTable(), [
+        $inserted = (bool) $DB->insert(self::getTable(), [
             'users_id'         => $usersId,
             'grafana_user_id'  => $grafanaUserId,
             'grafana_username' => $login,
         ]);
+
+        if (!$inserted) {
+            PluginLog::error(sprintf(
+                'Grafana account ready for user #%d (login "%s", id %d), but the mapping row insert failed.',
+                $usersId,
+                $login,
+                $grafanaUserId,
+            ));
+        }
+
+        return $inserted;
     }
 
     /**
@@ -155,6 +172,8 @@ class UserMapping
         ], 'POST');
 
         if (is_array($result) && !empty($result['id'])) {
+            PluginLog::info(sprintf('Created a new Grafana account "%s" (grafana id %d).', $login, $result['id']));
+
             return (int) $result['id'];
         }
 
@@ -163,6 +182,12 @@ class UserMapping
         ], 'GET');
 
         if (is_array($lookup) && !empty($lookup['id'])) {
+            PluginLog::info(sprintf(
+                'Adopted existing Grafana account "%s" (grafana id %d) — nothing in that account was modified.',
+                $login,
+                $lookup['id'],
+            ));
+
             return (int) $lookup['id'];
         }
 

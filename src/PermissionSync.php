@@ -85,7 +85,13 @@ class PermissionSync
         }
 
         $uuids = DashboardRight::getAllGrantedDashboardUuids();
-        $ok    = self::syncUuids($uuids);
+        PluginLog::info(sprintf(
+            'Cron: draining sync queue (marked dirty at %s) — %d dashboard(s) to resync.',
+            date('c', $markedAt),
+            count($uuids),
+        ));
+
+        $ok = self::syncUuids($uuids);
         $task->addVolume(count($uuids));
 
         // Only clear if nothing marked the queue dirty again while this
@@ -94,6 +100,11 @@ class PermissionSync
         // the next tick rather than being silently dropped.
         if ($ok && SyncQueue::markedSince() === $markedAt) {
             SyncQueue::clear();
+            PluginLog::info('Cron: sync queue drained successfully.');
+        } elseif (!$ok) {
+            PluginLog::error('Cron: sync queue drain finished with at least one failed dashboard — see above.');
+        } else {
+            PluginLog::info('Cron: queue was marked dirty again mid-run, left pending for the next tick.');
         }
 
         return $ok ? 1 : -1;
@@ -161,7 +172,19 @@ class PermissionSync
             'POST',
         );
 
-        return $result !== false;
+        if ($result === false) {
+            PluginLog::error(sprintf(
+                'Failed to push permissions for dashboard "%s" (%d user(s) to grant) — see above.',
+                $dashboardUuid,
+                count($items),
+            ));
+
+            return false;
+        }
+
+        PluginLog::info(sprintf('Synced dashboard "%s": %d user(s) granted.', $dashboardUuid, count($items)));
+
+        return true;
     }
 
     /**

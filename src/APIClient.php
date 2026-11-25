@@ -205,6 +205,7 @@ class APIClient extends CommonGLPI
                 'title'     => 'Grafana API error',
                 'exception' => __('Configured Grafana URL is not allowed by the URL allow-list.', 'grafana'),
             ];
+            PluginLog::error(sprintf('%s %s rejected: %s', $method, $resource, $this->last_error['exception']));
 
             return false;
         }
@@ -255,6 +256,8 @@ class APIClient extends CommonGLPI
                 Toolbox::logDebug($this->last_error);
             }
 
+            PluginLog::error(sprintf('%s %s failed: %s', $method, $resource, $e->getMessage()));
+
             return false;
         }
 
@@ -272,6 +275,8 @@ class APIClient extends CommonGLPI
                 'exception' => 'Response is not valid JSON — possible proxy or authentication page intercepting the request',
                 'response'  => substr($json, 0, 500),
             ];
+            PluginLog::error(sprintf('%s %s failed: %s', $method, $resource, $this->last_error['exception']));
+
             return false;
         }
 
