@@ -163,10 +163,10 @@ if (isset($_REQUEST["empty_button"])) {
         );
     }
 
-    Html::displayMessageAfterRedirect(__('Configuration saved successfully'), true);
+    Session::addMessageAfterRedirect(__('Configuration saved successfully'), true);
     Html::redirect(Toolbox::getItemTypeFormURL('Config'));
 } else {
     $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
-    Html::displayMessageAfterRedirect(__('Theres been some kind of error'), false, ERROR);
+    Session::addMessageAfterRedirect(__('Theres been some kind of error'), false, ERROR);
     Html::redirect($url);
 }

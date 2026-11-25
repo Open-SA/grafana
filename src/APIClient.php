@@ -175,10 +175,25 @@ class APIClient extends CommonGLPI
         $base64_token = base64_encode($user_pass_string);
 
         $default_params['headers']['Authorization'] =  "Basic " . $base64_token;
+
+        // 'json' is the caller's actual API payload — keep it out of the
+        // generic empty-value stripping below. An intentionally empty nested
+        // array (eg. {"items": []}, to revoke every permission on a
+        // dashboard) is meaningful data, not a default to clean up:
+        // stripping it collapses 'json' itself down to an empty array,
+        // which Guzzle then encodes as the JSON literal "[]" instead of an
+        // object, and Grafana rejects that as a malformed body.
+        $callerJson = array_key_exists('json', $params) ? $params['json'] : null;
+        unset($params['json']);
+
         // merge default params
         $params = array_replace_recursive($default_params, $params);
         //remove empty values
         $params = plugin_grafana_recursive_remove_empty($params);
+
+        if ($callerJson !== null) {
+            $params['json'] = $callerJson;
+        }
 
         $base_uri = $this->getAPIBaseUri();
 
