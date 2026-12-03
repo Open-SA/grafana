@@ -30,6 +30,7 @@
 
 use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\DashboardRight;
+use GlpiPlugin\Grafana\PluginLog;
 use GlpiPlugin\Grafana\UserMapping;
 
 include('../../../inc/includes.php');
@@ -54,6 +55,7 @@ header('Cache-Control: no-store');
 
 $userId = (int) Session::getLoginUserID();
 if ($userId <= 0) {
+    PluginLog::error('auth_check: rejected (401) — no active GLPI session on the forwarded cookie.');
     header('HTTP/1.1 401 Unauthorized', true, 401);
     return;
 }
@@ -66,12 +68,14 @@ if (($config['auth_mode'] ?? 'legacy') === 'per_user') {
     // for a user who was never covered by any DashboardRight grant (see
     // UserMapping's lazy-provisioning design).
     if (!DashboardRight::canUserViewDashboards($userId)) {
+        PluginLog::error(sprintf('auth_check: rejected (403) — GLPI user #%d has no dashboard grant.', $userId));
         header('HTTP/1.1 403 Forbidden', true, 403);
         return;
     }
 
     $mapping = UserMapping::ensureAccount($userId);
     if ($mapping === null) {
+        PluginLog::error(sprintf('auth_check: rejected (403) — could not provision/adopt a Grafana account for GLPI user #%d.', $userId));
         header('HTTP/1.1 403 Forbidden', true, 403);
         return;
     }
@@ -83,10 +87,12 @@ if (($config['auth_mode'] ?? 'legacy') === 'per_user') {
     // as documented in the design report.
     $grafanaUsername = $config['username'] ?? '';
     if ($grafanaUsername === '') {
+        PluginLog::error('auth_check: rejected (403) — legacy mode but no shared Grafana username configured.');
         header('HTTP/1.1 403 Forbidden', true, 403);
         return;
     }
 }
 
+PluginLog::info(sprintf('auth_check: accepted (200) — GLPI user #%d as Grafana user "%s".', $userId, $grafanaUsername));
 header('X-Grafana-User: ' . $grafanaUsername);
 header('HTTP/1.1 200 OK', true, 200);
