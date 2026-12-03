@@ -208,6 +208,19 @@ class Dashboard extends CommonDBTM
         $dashboardUrl = $currentDashboard['url'];
         $url          = rtrim($config['url'], '/');
         if ($proxyEnabled) {
+            // The browser needs to reach the embed route under the SAME
+            // origin that holds the GLPI session cookie (README) — that's
+            // essentially never the configured Grafana URL above, which is
+            // the real Grafana address used for server-to-server API calls.
+            // proxy_base_url lets an admin point the iframe elsewhere (eg.
+            // their GLPI URL) without touching the API base; empty falls
+            // back to the old behaviour, for setups where nginx/Apache
+            // genuinely reverse-proxies Grafana under that same domain.
+            $proxyBaseUrl = rtrim($config['proxy_base_url'] ?? '', '/');
+            if ($proxyBaseUrl !== '') {
+                $url = $proxyBaseUrl;
+            }
+
             // Mirrors whatever location path infra set up on their own
             // nginx/Apache for the authenticated embed route (README) — the
             // plugin can't discover or validate this beyond basic shape

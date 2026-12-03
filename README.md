@@ -171,24 +171,28 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
 
 **Setup steps:**
 
-1. **Proxy embed path:** enter the location path your nginx/Apache config below uses for the authenticated embed route (e.g. `/embed`) in the **Proxy embed path** field on the config page. This is not something the plugin computes — it's a plain mirror of whatever prefix you choose in your own web server config in step 2, the same way you'd type in any other setting here.
-2. **Configure your web server.** Example for **nginx**:
+1. **Proxy base URL and embed path.** The dashboard iframe needs to be loaded from the same origin that already holds your GLPI session cookie — in almost every real deployment that's your **GLPI URL**, not the Grafana URL above (that field stays pointed at Grafana's real address, used for the plugin's server-to-server API calls). Set:
+   - **Proxy base URL**: your GLPI URL (e.g. `https://your-glpi-url`). Leave empty only if nginx/Apache genuinely reverse-proxies Grafana under the very same domain as the Grafana URL field above — the two URLs being identical is the exception, not the rule.
+   - **Proxy embed path**: the location path your web server config below uses for the authenticated embed route (e.g. `/embed`). Neither field is something the plugin computes or validates beyond basic shape — they're a plain mirror of whatever you set up in your own web server config in step 2.
+2. **Configure your web server — on whatever serves your GLPI URL**, not Grafana's. The `auth_check.php` subrequest needs to read the GLPI session cookie, which the browser only ever sends to GLPI's own origin; nginx/Apache can still forward the actual dashboard content to Grafana over the network from there, Grafana doesn't need to be on the same host. Example for **nginx**:
 
    ```nginx
-   # Upstream already pointing at Grafana, eg:
-   # upstream grafana { server 127.0.0.1:3000; }
-
    server {
-       # ... existing GLPI/Grafana reverse-proxy server block ...
+       # ... your existing GLPI server block (the one serving your GLPI URL) ...
 
        # Internal-only: the auth_request subrequest target. Never exposed
        # directly — nginx calls this internally, the browser never does.
+       # Use whatever already serves the rest of GLPI here (fastcgi_pass to
+       # the same PHP-FPM pool if that's how GLPI is served, or proxy_pass
+       # to the same backend otherwise) — not a separate upstream.
        location = /plugins/grafana/front/auth_check.php {
            internal;
-           proxy_pass http://127.0.0.1/plugins/grafana/front/auth_check.php; # your GLPI upstream
-           proxy_pass_request_body off;
-           proxy_set_header Content-Length "";
-           proxy_set_header Cookie $http_cookie;
+           fastcgi_pass unix:/run/php/php8.2-fpm.sock; # same pool as the rest of GLPI
+           fastcgi_split_path_info ^(.+\.php)(/.*)$;
+           include fastcgi_params;
+           fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+           fastcgi_pass_request_body off;
+           fastcgi_param CONTENT_LENGTH "";
        }
 
        # Authenticated embed route — must match "Proxy embed path" above
@@ -202,10 +206,21 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
            proxy_set_header X-WEBAUTH-USER $grafana_user;
 
            rewrite ^/embed/(.*)$ /$1 break;
-           proxy_pass http://grafana;
+           proxy_pass http://your-grafana-host:3000; # Grafana's real address, reached over the network
+       }
+
+       # Only needed if "Grafana URL" and "Proxy base URL" are different hosts
+       # (the normal case): the plugin's own server-to-server API calls go to
+       # "Grafana URL" directly and don't need this, but if you'd rather route
+       # everything through this same domain, proxy /api/ straight through —
+       # no auth_request here, those calls carry their own Basic Auth already.
+       location /api/ {
+           proxy_pass http://your-grafana-host:3000;
        }
    }
    ```
+
+   Requires the `ngx_http_auth_request_module` — on Debian/Ubuntu, the default `nginx`/`nginx-light` package doesn't include it; `nginx-extras` or `nginx-full` do (same nginx, just compiled with more modules — your config and other sites keep working after switching). After installing, **restart** nginx rather than reload (`systemctl restart nginx`) — a plain `reload` keeps the old binary running in memory and won't pick up the new module.
 
    Example for **Apache** (requires `mod_auth_request` and `mod_headers`):
 
@@ -420,25 +435,28 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
 
 **Pasos de configuración:**
 
-1. **Proxy embed path:** ingresar la ruta de location que usa la configuración de nginx/Apache de abajo para la ruta de embed autenticada (por ejemplo `/embed`) en el campo **Proxy embed path** de la página de configuración. Esto no es algo que el plugin calcule — es un simple reflejo del prefijo que se elija en la configuración del propio servidor web en el paso 2, igual que con cualquier otro campo de esta página.
-2. **Configurar el servidor web.** Ejemplo para **nginx**:
+1. **Proxy base URL y proxy embed path.** El iframe del panel tiene que cargarse desde el mismo origen que ya tiene la cookie de sesión de GLPI — en casi cualquier instalación real, eso es la **URL de GLPI**, no la URL de Grafana de arriba (ese campo sigue apuntando a la dirección real de Grafana, usada para las llamadas de API servidor-a-servidor del plugin). Configurar:
+   - **Proxy base URL**: la URL de GLPI (por ejemplo `https://tu-url-de-glpi`). Dejar vacío solo si nginx/Apache reversea Grafana genuinamente bajo el mismo dominio que el campo URL de Grafana — que ambas URLs sean iguales es la excepción, no la regla.
+   - **Proxy embed path**: la ruta de location que usa la configuración del servidor web de abajo para la ruta de embed autenticada (por ejemplo `/embed`). Ninguno de los dos campos es algo que el plugin calcule o valide más allá de su forma básica — son un simple reflejo de lo que se configure en el paso 2.
+2. **Configurar el servidor web — en lo que sea que sirva la URL de GLPI**, no la de Grafana. La subrequest de `auth_check.php` necesita leer la cookie de sesión de GLPI, que el navegador solo manda al origen propio de GLPI; desde ahí, nginx/Apache puede igual reenviar el contenido real del panel a Grafana cruzando la red — Grafana no necesita estar en el mismo host. Ejemplo para **nginx**:
 
    ```nginx
-   # Upstream que ya apunta a Grafana, por ejemplo:
-   # upstream grafana { server 127.0.0.1:3000; }
-
    server {
-       # ... bloque server existente de GLPI/Grafana ...
+       # ... tu bloque server existente de GLPI (el que sirve tu URL de GLPI) ...
 
        # Solo interno: destino de la subrequest de auth_request. Nunca
        # expuesto directamente — nginx lo llama internamente, el navegador
-       # nunca lo hace.
+       # nunca lo hace. Usar acá lo mismo que ya sirve el resto de GLPI
+       # (fastcgi_pass al mismo pool de PHP-FPM si así se sirve GLPI, o
+       # proxy_pass al mismo backend si no) — no un upstream aparte.
        location = /plugins/grafana/front/auth_check.php {
            internal;
-           proxy_pass http://127.0.0.1/plugins/grafana/front/auth_check.php; # tu upstream de GLPI
-           proxy_pass_request_body off;
-           proxy_set_header Content-Length "";
-           proxy_set_header Cookie $http_cookie;
+           fastcgi_pass unix:/run/php/php8.2-fpm.sock; # mismo pool que el resto de GLPI
+           fastcgi_split_path_info ^(.+\.php)(/.*)$;
+           include fastcgi_params;
+           fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+           fastcgi_pass_request_body off;
+           fastcgi_param CONTENT_LENGTH "";
        }
 
        # Ruta de embed autenticada — debe coincidir con "Proxy embed path" arriba
@@ -452,10 +470,22 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
            proxy_set_header X-WEBAUTH-USER $grafana_user;
 
            rewrite ^/embed/(.*)$ /$1 break;
-           proxy_pass http://grafana;
+           proxy_pass http://tu-host-de-grafana:3000; # dirección real de Grafana, cruzando la red
+       }
+
+       # Solo hace falta si "URL de Grafana" y "Proxy base URL" son hosts
+       # distintos (el caso normal): las llamadas de API servidor-a-servidor
+       # del plugin van directo a "URL de Grafana" y no necesitan esto, pero
+       # si se prefiere rutear todo por este mismo dominio, reenviar /api/
+       # directo — sin auth_request acá, esas llamadas ya llevan su propio
+       # Basic Auth.
+       location /api/ {
+           proxy_pass http://tu-host-de-grafana:3000;
        }
    }
    ```
+
+   Requiere el módulo `ngx_http_auth_request_module` — en Debian/Ubuntu, el paquete `nginx`/`nginx-light` por defecto no lo incluye; `nginx-extras` o `nginx-full` sí (es el mismo nginx, compilado con más módulos — la config y el resto de los sitios siguen andando después de cambiarlo). Después de instalarlo, hay que **reiniciar** nginx, no solo recargar (`systemctl restart nginx`) — un `reload` deja el binario viejo corriendo en memoria y no toma el módulo nuevo.
 
    Ejemplo para **Apache** (requiere `mod_auth_request` y `mod_headers`):
 

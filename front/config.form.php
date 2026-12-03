@@ -84,7 +84,7 @@ if (isset($_REQUEST["empty_button"])) {
         'proxy_enabled'    => (int) ($_POST['proxy_enabled'] ?? 0),
         'proxy_embed_path' => GrafanaConfig::normalizeEmbedPath($_POST['proxy_embed_path'] ?? ''),
     ];
-    foreach (['url', 'username'] as $field) {
+    foreach (['url', 'username', 'proxy_base_url'] as $field) {
         if (isset($_POST[$field])) {
             $input[$field] = $_POST[$field];
         }
@@ -118,6 +118,19 @@ if (isset($_REQUEST["empty_button"])) {
     if (!empty($input['url']) && !Toolbox::isUrlSafe($input['url'])) {
         Session::addMessageAfterRedirect(
             __('Invalid Grafana URL: not allowed by this instance\'s server-side URL allow-list.', 'grafana'),
+            false,
+            ERROR,
+        );
+        $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+        Html::redirect($url);
+    }
+
+    // proxy_base_url is only ever rendered into the iframe's src attribute — GLPI
+    // itself never issues an outbound request to it, so the server-side allow-list
+    // (isUrlSafe(), above) doesn't apply here, only the scheme check.
+    if (!empty($input['proxy_base_url']) && !Toolbox::isValidWebUrl($input['proxy_base_url'])) {
+        Session::addMessageAfterRedirect(
+            __('Invalid proxy base URL: must be a valid http or https URL.', 'grafana'),
             false,
             ERROR,
         );

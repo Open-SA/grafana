@@ -194,6 +194,7 @@ function plugin_grafana_install()
             'sync_pending_since' => '',
             'proxy_enabled'      => $isFreshInstall ? 1 : 0,
             'proxy_embed_path'   => '/embed',
+            'proxy_base_url'     => '',
         ] as $key => $default
     ) {
         if (!array_key_exists($key, $existing)) {

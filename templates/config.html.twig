@@ -178,6 +178,18 @@
             </div>
 
             <div class="grafana_field">
+                <label class="grafana_label" for="grafanaconfig_proxy_base_url">
+                    {{ __('Proxy base URL', 'grafana') }}
+                </label>
+                <input type="text" name="proxy_base_url"
+                       value="{{ current_config.proxy_base_url ?? '' }}"
+                       placeholder="https://your-glpi-url"
+                       class="form-control grafana_control"
+                       id="grafanaconfig_proxy_base_url">
+                <small class="text-muted">{{ __('The URL the browser should use to reach the embed route — normally your GLPI URL, not the Grafana URL above. Leave empty to reuse the Grafana URL field (only correct if nginx/Apache reverse-proxies Grafana under that same domain). See README.', 'grafana') }}</small>
+            </div>
+
+            <div class="grafana_field">
                 <label class="grafana_label" for="grafanaconfig_proxy_embed_path">
                     {{ __('Proxy embed path', 'grafana') }}
                 </label>
