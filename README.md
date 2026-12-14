@@ -176,51 +176,166 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
    - **Proxy embed path**: the location path your web server config below uses for the authenticated embed route (e.g. `/embed`). Neither field is something the plugin computes or validates beyond basic shape — they're a plain mirror of whatever you set up in your own web server config in step 2.
 2. **Configure your web server — on whatever serves your GLPI URL**, not Grafana's. The `auth_check.php` subrequest needs to read the GLPI session cookie, which the browser only ever sends to GLPI's own origin; nginx/Apache can still forward the actual dashboard content to Grafana over the network from there, Grafana doesn't need to be on the same host. Example for **nginx**:
 
+   This example is more involved than a single `location` block — it's been through a real production debugging pass (dashboards with live data, not just the iframe's initial load), and each piece below exists because removing it broke something concrete. Add this once, in the `http {}` block of `nginx.conf` (skip if some other site already defines it):
+
+   ```nginx
+   # Needed by every websocket-upgrading location below (Grafana Live).
+   map $http_upgrade $connection_upgrade {
+       default upgrade;
+       ''      close;
+   }
+   ```
+
+   Two small include files keep the per-location blocks below from repeating themselves — adjust the upstream address/scheme to your own Grafana:
+
+   ```nginx
+   # /etc/nginx/snippets/grafana-auth.conf
+   auth_request /plugins/grafana/front/auth_check.php;
+   auth_request_set $grafana_user $upstream_http_x_grafana_user;
+   # Strip any client-supplied value first, then set our own — never
+   # trust this header coming from the browser.
+   proxy_set_header X-WEBAUTH-USER "";
+   proxy_set_header X-WEBAUTH-USER $grafana_user;
+   ```
+
+   ```nginx
+   # /etc/nginx/snippets/grafana-upstream.conf
+   proxy_pass http://your-grafana-host:3000; # Grafana's real address, reached over the network
+   ```
+
    ```nginx
    server {
        # ... your existing GLPI server block (the one serving your GLPI URL) ...
 
        # Internal-only: the auth_request subrequest target. Never exposed
        # directly — nginx calls this internally, the browser never does.
-       # Use whatever already serves the rest of GLPI here (fastcgi_pass to
-       # the same PHP-FPM pool if that's how GLPI is served, or proxy_pass
-       # to the same backend otherwise) — not a separate upstream.
        location = /plugins/grafana/front/auth_check.php {
            internal;
            fastcgi_pass unix:/run/php/php8.2-fpm.sock; # same pool as the rest of GLPI
-           fastcgi_split_path_info ^(.+\.php)(/.*)$;
            include fastcgi_params;
-           fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+           fastcgi_param SCRIPT_FILENAME $document_root/index.php;
+           fastcgi_param SCRIPT_NAME /index.php;
+           # Required: auth_request otherwise forwards the ORIGINAL
+           # request's HTTP method into this subrequest. Any POST through
+           # /api/ (every panel's actual data query, e.g. /api/ds/query)
+           # would then reach this endpoint as a POST too, which GLPI's
+           # own CSRF checks reject with a 403 — breaking every panel's
+           # data load. This is a plain nginx auth_request + GLPI
+           # interaction, unrelated to Grafana's version or your network
+           # topology — skipping it is the single most common way this
+           # whole setup silently half-breaks (iframe loads, no data).
+           fastcgi_param REQUEST_METHOD GET;
+           # Overrides the $request_uri that "include fastcgi_params"
+           # just set above: $request_uri stays fixed to the ORIGINAL
+           # client request's URI for the whole life of an auth_request
+           # subrequest, so without this override GLPI's router would see
+           # the outer "/embed/..." (or "/api/...") URL instead of this
+           # location's own path. $uri does get recalculated per
+           # subrequest, which is what makes this work.
+           fastcgi_param REQUEST_URI $uri;
            fastcgi_pass_request_body off;
            fastcgi_param CONTENT_LENGTH "";
        }
 
-       # Authenticated embed route — must match "Proxy embed path" above
+       # Authenticated embed route — must match "Proxy embed path" above.
+       # root_url/serve_from_sub_path are intentionally left untouched in
+       # grafana.ini (Grafana still thinks it's served from "/"), so this
+       # location compensates for the "/embed" prefix itself: strip it
+       # before proxying, and patch the handful of asset/app-state
+       # references in the response that assume being served from "/".
        location /embed/ {
-           auth_request /plugins/grafana/front/auth_check.php;
-           auth_request_set $grafana_user $upstream_http_x_grafana_user;
+           include snippets/grafana-auth.conf;
 
-           # Strip any client-supplied value first, then set our own —
-           # never trust this header coming from the browser.
-           proxy_set_header X-WEBAUTH-USER "";
-           proxy_set_header X-WEBAUTH-USER $grafana_user;
+           # sub_filter needs to see uncompressed text to match against.
+           proxy_set_header Accept-Encoding "";
+           gunzip on;
+           proxy_hide_header Content-Encoding;
+
+           proxy_buffer_size 128k;
+           proxy_buffers 4 256k;
+           proxy_busy_buffers_size 256k;
+
+           sub_filter_once off;
+           sub_filter_types text/html text/css application/javascript application/json;
+           # Static assets/images resolve via plain relative-URL
+           # resolution against <base href="/">, which stays "/" — add
+           # the prefix back so they still resolve under /embed/.
+           sub_filter 'public/build/' 'embed/public/build/';
+           sub_filter 'public/img/'   'embed/public/img/';
+           # Tells Grafana's own frontend (React Router's basename, and
+           # its plugin/module loader) what prefix to expect. Without
+           # this, the dashboard HTML loads but the page immediately
+           # shows Grafana's own "Page not found".
+           sub_filter '"appSubUrl":""' '"appSubUrl":"/embed"';
 
            rewrite ^/embed/(.*)$ /$1 break;
-           proxy_pass http://your-grafana-host:3000; # Grafana's real address, reached over the network
+           include snippets/grafana-upstream.conf;
        }
 
-       # Only needed if "Grafana URL" and "Proxy base URL" are different hosts
-       # (the normal case): the plugin's own server-to-server API calls go to
-       # "Grafana URL" directly and don't need this, but if you'd rather route
-       # everything through this same domain, proxy /api/ straight through —
-       # no auth_request here, those calls carry their own Basic Auth already.
+       # Grafana Live (WebSocket) under the "/embed" prefix: once
+       # appSubUrl is set above, Grafana's own Live client starts
+       # requesting the websocket at "/embed/api/live/ws" instead of
+       # "/api/live/ws" — needs its own location with the upgrade
+       # headers, since /embed/ above doesn't do a websocket upgrade.
+       location /embed/api/live/ {
+           include snippets/grafana-auth.conf;
+           proxy_http_version 1.1;
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection $connection_upgrade;
+           rewrite ^/embed/(.*)$ /$1 break;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # Plain (non-prefixed) API — Grafana's own frontend still calls
+       # this directly for a lot of its own API traffic (not everything
+       # goes through appSubUrl), so it needs the same auth_request.
        location /api/ {
-           proxy_pass http://your-grafana-host:3000;
+           include snippets/grafana-auth.conf;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # Plain (non-prefixed) Grafana Live — some Live client code paths
+       # still build the websocket URL without the appSubUrl prefix;
+       # keep both this and /embed/api/live/ above.
+       location /api/live/ {
+           include snippets/grafana-auth.conf;
+           proxy_http_version 1.1;
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection $connection_upgrade;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # Grafana's aggregated (Kubernetes-style) API, used by App
+       # Platform features on Grafana 10.3+/11+. Harmless to include even
+       # on an older Grafana that never calls it.
+       location /apis/ {
+           include snippets/grafana-auth.conf;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # Feature-flag evaluation (OpenFeature). Low-impact if left
+       # broken — dashboards still render, only client-side feature
+       # flags fail to evaluate — but cheap to proxy correctly.
+       location /ofrep/ {
+           include snippets/grafana-auth.conf;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # Grafana's bundled "App Platform" apps (explore-traces,
+       # lokiexplore, metrics-drilldown, pyroscope, and any future one
+       # following the same naming convention) build their asset URLs
+       # from window.location.origin instead of respecting appSubUrl —
+       # they need a plain pass-through at the real, un-prefixed
+       # public/plugins/ path, with no auth_request.
+       location ~ ^/public/plugins/grafana-[\w-]+-app/ {
+           include snippets/grafana-upstream.conf;
        }
    }
    ```
 
    Requires the `ngx_http_auth_request_module` — on Debian/Ubuntu, the default `nginx`/`nginx-light` package doesn't include it; `nginx-extras` or `nginx-full` do (same nginx, just compiled with more modules — your config and other sites keep working after switching). After installing, **restart** nginx rather than reload (`systemctl restart nginx`) — a plain `reload` keeps the old binary running in memory and won't pick up the new module.
+
+   **If there's another reverse proxy/load balancer in front of this nginx** (an edge proxy terminating TLS, Nginx Proxy Manager, Cloudflare, a cloud LB, etc.) — not Grafana's own front door, but something sitting in front of the GLPI vhost above — make sure it forwards `Upgrade`/`Connection` request headers unmodified. Some of these (Nginx Proxy Manager in particular) have a "trust upstream forwarded headers"-style toggle that, left off, silently strips those two headers before they ever reach this config; the symptom is a generic `400 Bad Request` on the Grafana Live websocket with no indication of where it came from, even though every `location` above is correct. This has nothing to do with any `location` block — it's a property of whatever sits in front of this nginx, if anything does.
 
    Example for **Apache** (requires `mod_auth_request` and `mod_headers`):
 
@@ -252,6 +367,8 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
 
    Adjust upstream addresses/ports to your own environment. The key invariant in either config: the `X-WEBAUTH-USER` (or your chosen header name) value is always stripped from the inbound request first, then set only from the `auth_check.php` subrequest's result — a client can never forge it.
 
+   **This Apache example has not been put through the same production debugging pass as the nginx one above** — it only covers the initial iframe load, not a dashboard actually querying data. The same underlying issues almost certainly apply and need an Apache equivalent: forcing the `auth_check.php` subrequest's method to `GET` regardless of the real request's method (`Require method GET` above already does this, but double-check it actually overrides rather than just restricting), rewriting `appSubUrl`/asset paths in the response (`mod_substitute` instead of `sub_filter`), and a websocket-upgrade-capable route for Grafana Live under `/embed/api/live/` and `/api/live/` (`mod_proxy_wstunnel`). Treat it as a starting point to adapt and verify against a real dashboard with data, not a drop-in config.
+
 3. **Configure Grafana** (`grafana.ini`):
 
    ```ini
@@ -261,11 +378,15 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
    header_property = username
    auto_sign_up = false
    whitelist = 127.0.0.1, ::1
+
+   [live]
+   allowed_origins = https://your-glpi-url
    ```
 
    - `whitelist` must list the IP(s) your nginx/Apache connects to Grafana from — Grafana only trusts the proxy header from these addresses.
    - `auto_sign_up = false` is deliberate: in `per_user` mode the plugin already creates accounts via the Admin API, so Grafana should never silently create one on its own from an unrecognized header value; in `legacy` mode the shared account already exists too.
    - `auth.proxy` can coexist with `auth.jwt` (used when the proxy checkbox is off) — leave `[auth.jwt]` as configured earlier; Grafana tries `auth.proxy` first for requests carrying the trusted header, and that header only reaches Grafana through the `/embed` location above.
+   - **`[live] allowed_origins` is required, not optional, whenever "Proxy base URL" differs from "Grafana URL"** (the normal case — see step 1): the browser's dashboard page runs on your GLPI origin, so the `Origin` header on Grafana Live's websocket upgrade request is your GLPI URL, not Grafana's own. Grafana Live only validates `Origin` against its own `root_url` by default; without this, every websocket connection fails with a generic `400 Bad Request` that gives no indication this is the cause. This setting is unrelated to `auth.proxy`/the reverse proxy nginx config above — it's a separate Grafana-side check, so no nginx change fixes it.
    - Restart Grafana after changing `grafana.ini`.
 
 4. Enable the **Route dashboards through a reverse proxy** checkbox on the config page and save.
@@ -440,52 +561,170 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
    - **Proxy embed path**: la ruta de location que usa la configuración del servidor web de abajo para la ruta de embed autenticada (por ejemplo `/embed`). Ninguno de los dos campos es algo que el plugin calcule o valide más allá de su forma básica — son un simple reflejo de lo que se configure en el paso 2.
 2. **Configurar el servidor web — en lo que sea que sirva la URL de GLPI**, no la de Grafana. La subrequest de `auth_check.php` necesita leer la cookie de sesión de GLPI, que el navegador solo manda al origen propio de GLPI; desde ahí, nginx/Apache puede igual reenviar el contenido real del panel a Grafana cruzando la red — Grafana no necesita estar en el mismo host. Ejemplo para **nginx**:
 
+   Este ejemplo es más extenso que un solo bloque `location` — pasó por una sesión real de debugging en producción (dashboards con datos reales, no solo la carga inicial del iframe), y cada pieza de abajo existe porque sacarla rompió algo concreto. Agregar esto una sola vez, en el bloque `http {}` de `nginx.conf` (omitir si algún otro sitio ya lo define):
+
+   ```nginx
+   # Lo necesita cada location con upgrade de websocket de abajo (Grafana Live).
+   map $http_upgrade $connection_upgrade {
+       default upgrade;
+       ''      close;
+   }
+   ```
+
+   Dos archivos de include chicos evitan repetir lo mismo en cada location — ajustar la dirección/esquema del upstream a tu propio Grafana:
+
+   ```nginx
+   # /etc/nginx/snippets/grafana-auth.conf
+   auth_request /plugins/grafana/front/auth_check.php;
+   auth_request_set $grafana_user $upstream_http_x_grafana_user;
+   # Limpiar cualquier valor que mande el cliente primero, después
+   # setear el propio — nunca confiar en este header si viene del navegador.
+   proxy_set_header X-WEBAUTH-USER "";
+   proxy_set_header X-WEBAUTH-USER $grafana_user;
+   ```
+
+   ```nginx
+   # /etc/nginx/snippets/grafana-upstream.conf
+   proxy_pass http://tu-host-de-grafana:3000; # dirección real de Grafana, cruzando la red
+   ```
+
    ```nginx
    server {
        # ... tu bloque server existente de GLPI (el que sirve tu URL de GLPI) ...
 
        # Solo interno: destino de la subrequest de auth_request. Nunca
        # expuesto directamente — nginx lo llama internamente, el navegador
-       # nunca lo hace. Usar acá lo mismo que ya sirve el resto de GLPI
-       # (fastcgi_pass al mismo pool de PHP-FPM si así se sirve GLPI, o
-       # proxy_pass al mismo backend si no) — no un upstream aparte.
+       # nunca lo hace.
        location = /plugins/grafana/front/auth_check.php {
            internal;
            fastcgi_pass unix:/run/php/php8.2-fpm.sock; # mismo pool que el resto de GLPI
-           fastcgi_split_path_info ^(.+\.php)(/.*)$;
            include fastcgi_params;
-           fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+           fastcgi_param SCRIPT_FILENAME $document_root/index.php;
+           fastcgi_param SCRIPT_NAME /index.php;
+           # Obligatorio: auth_request, por defecto, reenvía el método
+           # HTTP del request ORIGINAL a esta subrequest. Cualquier POST
+           # que pase por /api/ (la consulta real de datos de cualquier
+           # panel, ej. /api/ds/query) llegaría entonces como POST acá
+           # también, y el chequeo CSRF propio de GLPI lo rechaza con un
+           # 403 — rompiendo la carga de datos de todos los paneles. Esto
+           # es pura interacción nginx auth_request + GLPI, no depende de
+           # la versión de Grafana ni de la topología de red — saltearse
+           # esto es la forma más común en que todo este setup queda
+           # rota a medias en silencio (el iframe carga, pero sin datos).
+           fastcgi_param REQUEST_METHOD GET;
+           # Pisa el $request_uri que "include fastcgi_params" acaba de
+           # setear arriba: $request_uri queda fijo con la URI del
+           # request ORIGINAL del cliente durante toda la vida de una
+           # subrequest de auth_request, así que sin este override el
+           # router de GLPI vería la URL externa "/embed/..." (o
+           # "/api/...") en vez de la ruta propia de este location. $uri
+           # sí se recalcula por subrequest, que es lo que hace que esto
+           # funcione.
+           fastcgi_param REQUEST_URI $uri;
            fastcgi_pass_request_body off;
            fastcgi_param CONTENT_LENGTH "";
        }
 
-       # Ruta de embed autenticada — debe coincidir con "Proxy embed path" arriba
+       # Ruta de embed autenticada — debe coincidir con "Proxy embed path"
+       # arriba. root_url/serve_from_sub_path quedan intencionalmente sin
+       # tocar en grafana.ini (Grafana sigue creyendo que se sirve desde
+       # "/"), así que este location compensa el prefijo "/embed" él
+       # mismo: lo pela antes de proxyar, y parchea a mano las pocas
+       # referencias de assets/estado de la app en la respuesta que
+       # asumen que se sirve desde "/".
        location /embed/ {
-           auth_request /plugins/grafana/front/auth_check.php;
-           auth_request_set $grafana_user $upstream_http_x_grafana_user;
+           include snippets/grafana-auth.conf;
 
-           # Limpiar cualquier valor que mande el cliente primero, después
-           # setear el propio — nunca confiar en este header si viene del navegador.
-           proxy_set_header X-WEBAUTH-USER "";
-           proxy_set_header X-WEBAUTH-USER $grafana_user;
+           # sub_filter necesita ver el texto sin comprimir para poder matchear.
+           proxy_set_header Accept-Encoding "";
+           gunzip on;
+           proxy_hide_header Content-Encoding;
+
+           proxy_buffer_size 128k;
+           proxy_buffers 4 256k;
+           proxy_busy_buffers_size 256k;
+
+           sub_filter_once off;
+           sub_filter_types text/html text/css application/javascript application/json;
+           # Los assets/imágenes estáticas resuelven vía resolución de URL
+           # relativa contra <base href="/">, que queda en "/" — hay que
+           # volver a agregar el prefijo para que sigan resolviendo bajo /embed/.
+           sub_filter 'public/build/' 'embed/public/build/';
+           sub_filter 'public/img/'   'embed/public/img/';
+           # Le dice al frontend de Grafana (el basename de React Router,
+           # y su cargador de plugins/módulos) qué prefijo esperar. Sin
+           # esto, el HTML del dashboard carga pero la página muestra de
+           # inmediato el "Página no encontrada" propio de Grafana.
+           sub_filter '"appSubUrl":""' '"appSubUrl":"/embed"';
 
            rewrite ^/embed/(.*)$ /$1 break;
-           proxy_pass http://tu-host-de-grafana:3000; # dirección real de Grafana, cruzando la red
+           include snippets/grafana-upstream.conf;
        }
 
-       # Solo hace falta si "URL de Grafana" y "Proxy base URL" son hosts
-       # distintos (el caso normal): las llamadas de API servidor-a-servidor
-       # del plugin van directo a "URL de Grafana" y no necesitan esto, pero
-       # si se prefiere rutear todo por este mismo dominio, reenviar /api/
-       # directo — sin auth_request acá, esas llamadas ya llevan su propio
-       # Basic Auth.
+       # Grafana Live (WebSocket) bajo el prefijo "/embed": una vez
+       # seteado el appSubUrl de arriba, el cliente de Grafana Live
+       # empieza a pedir el websocket en "/embed/api/live/ws" en vez de
+       # "/api/live/ws" — necesita su propio location con los headers de
+       # upgrade, porque /embed/ de arriba no hace upgrade de websocket.
+       location /embed/api/live/ {
+           include snippets/grafana-auth.conf;
+           proxy_http_version 1.1;
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection $connection_upgrade;
+           rewrite ^/embed/(.*)$ /$1 break;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # API sin prefijo — el propio frontend de Grafana sigue llamando
+       # esta ruta directo para buena parte de su tráfico de API (no todo
+       # pasa por appSubUrl), así que necesita el mismo auth_request.
        location /api/ {
-           proxy_pass http://tu-host-de-grafana:3000;
+           include snippets/grafana-auth.conf;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # Grafana Live sin prefijo — algunos caminos del cliente de Live
+       # siguen armando la URL del websocket sin el prefijo appSubUrl;
+       # mantener este location junto con /embed/api/live/ de arriba.
+       location /api/live/ {
+           include snippets/grafana-auth.conf;
+           proxy_http_version 1.1;
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection $connection_upgrade;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # API agregada estilo Kubernetes de Grafana, usada por las
+       # features de App Platform en Grafana 10.3+/11+. No molesta
+       # incluirla aunque el Grafana sea más viejo y nunca la llame.
+       location /apis/ {
+           include snippets/grafana-auth.conf;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # Evaluación de feature flags (OpenFeature). Bajo impacto si queda
+       # rota — los dashboards igual renderizan, solo fallan los feature
+       # flags del lado del cliente — pero es barato proxyarla bien.
+       location /ofrep/ {
+           include snippets/grafana-auth.conf;
+           include snippets/grafana-upstream.conf;
+       }
+
+       # Apps embebidas de "App Platform" de Grafana (explore-traces,
+       # lokiexplore, metrics-drilldown, pyroscope, y cualquier futura que
+       # siga la misma convención de nombre) arman sus URLs de assets
+       # desde window.location.origin en vez de respetar appSubUrl —
+       # necesitan un pass-through plano a la ruta real, sin prefijo,
+       # de public/plugins/, sin auth_request.
+       location ~ ^/public/plugins/grafana-[\w-]+-app/ {
+           include snippets/grafana-upstream.conf;
        }
    }
    ```
 
    Requiere el módulo `ngx_http_auth_request_module` — en Debian/Ubuntu, el paquete `nginx`/`nginx-light` por defecto no lo incluye; `nginx-extras` o `nginx-full` sí (es el mismo nginx, compilado con más módulos — la config y el resto de los sitios siguen andando después de cambiarlo). Después de instalarlo, hay que **reiniciar** nginx, no solo recargar (`systemctl restart nginx`) — un `reload` deja el binario viejo corriendo en memoria y no toma el módulo nuevo.
+
+   **Si hay otro reverse proxy/balanceador delante de este nginx** (un proxy de borde que termina TLS, Nginx Proxy Manager, Cloudflare, un LB de nube, etc. — no la puerta de entrada propia de Grafana, sino algo delante del vhost de GLPI de arriba), asegurarse de que reenvíe los headers `Upgrade`/`Connection` del request sin tocarlos. Algunos de estos (Nginx Proxy Manager en particular) tienen un toggle tipo "confiar en los headers reenviados por el upstream" que, apagado, pisa silenciosamente esos dos headers antes de que lleguen a esta config; el síntoma es un `400 Bad Request` genérico en el websocket de Grafana Live sin ninguna pista de dónde viene, aunque cada `location` de arriba esté bien. Esto no tiene nada que ver con ningún bloque `location` — es una propiedad de lo que sea que esté delante de este nginx, si es que hay algo.
 
    Ejemplo para **Apache** (requiere `mod_auth_request` y `mod_headers`):
 
@@ -517,6 +756,8 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
 
    Ajustar direcciones/puertos de upstream al entorno propio. El invariante clave en cualquiera de las dos configuraciones: el valor de `X-WEBAUTH-USER` (o el nombre de header elegido) siempre se limpia primero del request entrante, y solo después se setea desde el resultado de la subrequest a `auth_check.php` — un cliente nunca puede falsificarlo.
 
+   **Este ejemplo de Apache no pasó por la misma sesión de debugging en producción que el de nginx de arriba** — solo cubre la carga inicial del iframe, no un dashboard pidiendo datos de verdad. Casi seguro aplican los mismos problemas de fondo, y hace falta su equivalente en Apache: forzar el método de la subrequest a `auth_check.php` a `GET` sin importar el método real del request (`Require method GET` de arriba ya apunta a esto, pero conviene verificar que efectivamente lo pisa y no solo lo restringe), reescribir `appSubUrl`/rutas de assets en la respuesta (`mod_substitute` en vez de `sub_filter`), y una ruta con soporte de upgrade de websocket para Grafana Live bajo `/embed/api/live/` y `/api/live/` (`mod_proxy_wstunnel`). Tratarlo como punto de partida para adaptar y verificar contra un dashboard real con datos, no como config lista para copiar y pegar.
+
 3. **Configurar Grafana** (`grafana.ini`):
 
    ```ini
@@ -526,11 +767,15 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
    header_property = username
    auto_sign_up = false
    whitelist = 127.0.0.1, ::1
+
+   [live]
+   allowed_origins = https://tu-url-de-glpi
    ```
 
    - `whitelist` debe listar la(s) IP(s) desde las que el propio nginx/Apache se conecta a Grafana — Grafana solo confía en el header del proxy si viene de estas direcciones.
    - `auto_sign_up = false` es deliberado: en modo `per_user` el plugin ya crea las cuentas vía la API de Admin, así que Grafana nunca debería crear una silenciosamente a partir de un valor de header no reconocido; en modo `legacy` la cuenta compartida ya existe también.
    - `auth.proxy` puede convivir con `auth.jwt` (usado cuando el checkbox del proxy está apagado) — dejar `[auth.jwt]` configurado como antes; Grafana prueba `auth.proxy` primero para requests que traen el header de confianza, y ese header solo llega a Grafana a través de la location `/embed` de arriba.
+   - **`[live] allowed_origins` es obligatorio, no opcional, cada vez que "Proxy base URL" es distinto de "URL de Grafana"** (el caso normal — ver paso 1): la página del dashboard corre en el origen de GLPI, así que el header `Origin` del upgrade de websocket de Grafana Live es la URL de GLPI, no la propia de Grafana. Grafana Live por defecto solo valida el `Origin` contra su propio `root_url`; sin esto, cada conexión de websocket falla con un `400 Bad Request` genérico que no da ninguna pista de que esta sea la causa. Este ajuste no tiene relación con `auth.proxy`/la config de nginx de arriba — es un chequeo aparte del lado de Grafana, así que ningún cambio de nginx lo arregla.
    - Reiniciar Grafana después de cambiar `grafana.ini`.
 
 4. Activar el checkbox **Route dashboards through a reverse proxy** en la página de configuración y guardar.
