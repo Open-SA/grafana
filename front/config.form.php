@@ -75,6 +75,21 @@ if (isset($_REQUEST["empty_button"])) {
         INFO,
     );
     Html::back();
+} elseif (!empty($_POST["rotate_proxy_secret"])) {
+    Config::setConfigurationValues('plugin:grafana', [
+        'proxy_secret' => bin2hex(random_bytes(32)),
+    ]);
+
+    // Unlike rotating the JWT signing keys, this isn't a quiet security
+    // improvement: the old value is still hardcoded in the Grafana-side
+    // nginx/Apache config (README) until someone updates it by hand, and
+    // until they do, the proxy stops authenticating anyone.
+    Session::addMessageAfterRedirect(
+        __('Proxy secret regenerated. Update the matching value in your Grafana-side web server config (see README) — until you do, the reverse proxy will stop authenticating users.', 'grafana'),
+        false,
+        WARNING,
+    );
+    Html::back();
 } elseif (!empty($_POST["update"])) {
     $previousAuthMode = GrafanaConfig::getConfig()['auth_mode'] ?? 'legacy';
 
