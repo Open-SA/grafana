@@ -248,6 +248,20 @@ function plugin_grafana_install()
         }
     }
 
+    // Shared secret the reverse-proxy setup uses to tell GLPI-originated
+    // traffic apart from anyone hitting Grafana's own URL directly (see
+    // README: the nginx/Apache example on the Grafana side only trusts
+    // the X-WEBAUTH-USER header when this value is also present). Not
+    // tied to proxy_enabled — generated unconditionally so it already
+    // exists by the time an admin turns the proxy on later.
+    $existing = GlpiConfig::getConfigurationValues('plugin:grafana');
+    if (empty($existing['proxy_secret'])) {
+        GlpiConfig::setConfigurationValues('plugin:grafana', [
+            'proxy_secret' => bin2hex(random_bytes(32)),
+        ]);
+        PluginLog::info('Generated a new reverse-proxy shared secret.');
+    }
+
     return true;
 }
 

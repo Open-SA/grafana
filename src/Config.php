@@ -35,6 +35,7 @@ namespace GlpiPlugin\Grafana;
 use CommonDBTM;
 use Config as GlpiConfig;
 use CommonGLPI;
+use GLPIKey;
 use Session;
 use GlpiPlugin\Grafana\APIClient;
 use Glpi\Application\View\TemplateRenderer;
@@ -59,6 +60,23 @@ class Config extends CommonDBTM
     public static function getConfigFrom(string $from)
     {
         return GlpiConfig::getConfigurationValues($from);
+    }
+
+    /**
+     * The reverse-proxy shared secret, decrypted — generated once at
+     * install/upgrade (see hook.php), stored encrypted via secured_configs
+     * like private_key. Lets the Grafana-side nginx/Apache config (README)
+     * tell GLPI-originated traffic apart from a request hitting Grafana's
+     * own URL directly, instead of trusting X-WEBAUTH-USER unconditionally.
+     */
+    public static function getProxySecret(): string
+    {
+        $secret = self::getConfig()['proxy_secret'] ?? '';
+        if ($secret === '') {
+            return '';
+        }
+
+        return (new GLPIKey())->decrypt($secret);
     }
 
     /**
