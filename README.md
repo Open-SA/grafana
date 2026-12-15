@@ -256,6 +256,17 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
            gunzip on;
            proxy_hide_header Content-Encoding;
 
+           # On an auth failure (eg. a missing/wrong proxy secret, see
+           # step 4), Grafana redirects to its own native login with a
+           # relative "Location: /login?redirectTo=..." header. nginx
+           # auto-completes that into an absolute URL using the scheme
+           # of its connection to Grafana (plain http), not the browser's
+           # (https) — the browser then blocks it as mixed content and
+           # the iframe goes blank. Force https and the real host, and
+           # keep the "/embed" prefix so the redirect lands back in this
+           # same location instead of GLPI's own (unrelated) /login.
+           proxy_redirect ~^(https?://[^/]+)?/login(.*)$ https://$host/embed/login$2;
+
            proxy_buffer_size 128k;
            proxy_buffers 4 256k;
            proxy_busy_buffers_size 256k;
@@ -679,6 +690,18 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
            proxy_set_header Accept-Encoding "";
            gunzip on;
            proxy_hide_header Content-Encoding;
+
+           # Ante un fallo de autenticación (por ejemplo, un secreto de
+           # proxy ausente o incorrecto, ver paso 4), Grafana redirige a
+           # su propio login nativo con un header relativo
+           # "Location: /login?redirectTo=...". nginx lo completa solo a
+           # una URL absoluta usando el esquema de su conexión hacia
+           # Grafana (http plano), no el del browser (https) — el
+           # browser lo bloquea como mixed content y el iframe queda en
+           # blanco. Forzamos https y el host real, y mantenemos el
+           # prefijo "/embed" para que el redirect vuelva a caer en este
+           # mismo location en vez del /login propio (y no relacionado) de GLPI.
+           proxy_redirect ~^(https?://[^/]+)?/login(.*)$ https://$host/embed/login$2;
 
            proxy_buffer_size 128k;
            proxy_buffers 4 256k;
