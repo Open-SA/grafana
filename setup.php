@@ -118,7 +118,6 @@ function plugin_init_grafana()
     $PLUGIN_HOOKS['add_javascript']['grafana'] = 'js/grafana.js';
 
     // config page
-    Plugin::registerClass(Config::class, ['addtabon' => 'Config']);
     $PLUGIN_HOOKS['config_page']['grafana'] = 'front/config.php';
     $PLUGIN_HOOKS[Hooks::MENU_TOADD]['grafana'] = ['config' => Config::class];
 
