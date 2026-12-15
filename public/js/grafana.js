@@ -108,31 +108,39 @@ $(function() {
       }
    });
 
-   $(document).on('click', '#copy_clipboard', function() {
-      var jwksInput = document.getElementById("grafana_jwks_url");
-      navigator.clipboard.writeText(jwksInput.value)
+   // Generic copy-to-clipboard button: any element with this class copies
+   // the value of the input named by its data-copy-target into the
+   // clipboard (used by both the JWKS URL and the proxy shared secret
+   // fields — adding a third read-only+copy field needs no JS changes).
+   $(document).on('click', '.grafana-copy-clipboard', function() {
+      var button = this;
+      var input  = document.getElementById(button.dataset.copyTarget);
+      var text   = button.querySelector('.grafana-copy-text');
+      var icon   = button.querySelector('.grafana-copy-icon');
+
+      navigator.clipboard.writeText(input.value)
          .then(() => {
-            jwksInput.select();
+            input.select();
 
             var copied_text = document.getElementById("translated_copied").value;
             var copy_text   = document.getElementById("translated_copy").value;
 
-            document.getElementById("button_text").innerText = copied_text;
-            document.getElementById("button_icon").className = "ti ti-check";
-            document.getElementById("copy_clipboard").classList.add("btn-success");
+            text.innerText = copied_text;
+            icon.className = "ti ti-check";
+            button.classList.add("btn-success");
 
             setTimeout(() => {
-               document.getElementById("button_text").innerText = copy_text;
-               document.getElementById("button_icon").className = "ti ti-clipboard";
-               document.getElementById("copy_clipboard").classList.remove("btn-success");
-               jwksInput.blur();
+               text.innerText = copy_text;
+               icon.className = "ti ti-clipboard";
+               button.classList.remove("btn-success");
+               input.blur();
             }, 4000);
 
          })
          .catch(err => {
             console.error('Error copying to clipboard: ', err);
-            document.getElementById("button_text").innerText = "Error";
-            document.getElementById("button_icon").className = "ti ti-face-sad";
+            text.innerText = "Error";
+            icon.className = "ti ti-face-sad";
          });
    });
 

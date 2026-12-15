@@ -147,6 +147,7 @@ class Config extends CommonDBTM
             'form_url'        => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/config.form.php',
             'current_config'  => $current_config,
             'jwks_url'        => $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php',
+            'proxy_secret'    => self::getProxySecret(),
             'is_valid'        => $is_valid,
             'api_status'      => $api_status,
             'last_error'      => $last_error,
