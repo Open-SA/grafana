@@ -121,7 +121,7 @@ if (isset($_REQUEST["empty_button"])) {
             false,
             ERROR,
         );
-        $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+        $url = GrafanaConfig::getSearchURL();
         Html::redirect($url);
     }
 
@@ -136,7 +136,7 @@ if (isset($_REQUEST["empty_button"])) {
             false,
             ERROR,
         );
-        $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+        $url = GrafanaConfig::getSearchURL();
         Html::redirect($url);
     }
 
@@ -149,7 +149,7 @@ if (isset($_REQUEST["empty_button"])) {
             false,
             ERROR,
         );
-        $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+        $url = GrafanaConfig::getSearchURL();
         Html::redirect($url);
     }
 
@@ -197,9 +197,9 @@ if (isset($_REQUEST["empty_button"])) {
     }
 
     Session::addMessageAfterRedirect(__('Configuration saved successfully'), true);
-    Html::redirect(Toolbox::getItemTypeFormURL('Config'));
+    Html::redirect(GrafanaConfig::getSearchURL());
 } else {
-    $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+    $url = GrafanaConfig::getSearchURL();
     Session::addMessageAfterRedirect(__('Theres been some kind of error'), false, ERROR);
     Html::redirect($url);
 }

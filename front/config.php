@@ -28,10 +28,21 @@
  * -------------------------------------------------------------------------
  */
 
+use GlpiPlugin\Grafana\Config;
+use Config as GlpiConfig;
+
 include('../../../inc/includes.php');
 
 Session::checkRight('config', READ);
 
-Html::redirect(
-    Toolbox::getItemTypeFormURL('Config') . '?forcetab=' . urlencode('GlpiPlugin\Grafana\Config$1'),
+Html::header(
+    Config::getMenuName(),
+    $_SERVER['PHP_SELF'],
+    'config',
+    'config',
+    'grafana_config',
 );
+
+Config::showForConfig(new GlpiConfig());
+
+Html::footer();

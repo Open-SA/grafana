@@ -28,6 +28,7 @@
  * -------------------------------------------------------------------------
  */
 
+use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\APIClient;
 use GlpiPlugin\Grafana\PermissionSync;
@@ -152,7 +153,7 @@ if ($dashboards === false) {
     }
 }
 
-$configUrl = Toolbox::getItemTypeFormURL('Config') . '?forcetab=' . urlencode('GlpiPlugin\Grafana\Config$1');
+$configUrl = Config::getSearchURL();
 
 $dashboardTitlesByUuid = array_column($dashboardData, 'title', 'uuid');
 

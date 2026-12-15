@@ -42,9 +42,21 @@ use Glpi\Application\View\TemplateRenderer;
 
 class Config extends CommonDBTM
 {
+    public static $rightname = 'config';
+
     public static function getTypeName($nb = 0)
     {
         return __('Grafana', 'grafana');
+    }
+
+    public static function getMenuName()
+    {
+        return __('Grafana', 'grafana');
+    }
+
+    public static function getIcon()
+    {
+        return 'ti ti-chart-infographic';
     }
 
     /**
