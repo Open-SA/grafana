@@ -90,7 +90,7 @@ function plugin_init_grafana()
     global $PLUGIN_HOOKS;
 
     $PLUGIN_HOOKS['csrf_compliant']['grafana'] = true;
-    $PLUGIN_HOOKS['secured_configs']['grafana'] = ['password', 'private_key'];
+    $PLUGIN_HOOKS['secured_configs']['grafana'] = ['password', 'private_key', 'proxy_secret'];
 
     if (!Plugin::isPluginActive('grafana')) {
         return;

@@ -36,6 +36,9 @@
  #   form_url        string       POST target for the config form
  #   current_config  array        Saved values: url, username, lightmode
  #   jwks_url        string       Absolute URL of front/jwks.php
+ #   proxy_secret    string       Reverse-proxy shared secret (README) — pasted
+ #                                into the Grafana-side web server config, not
+ #                                used anywhere else in this template
  #   is_valid        bool         Whether the current config can reach Grafana
  #   api_status      array|null   label => bool map of API health checks
  #   last_error      array|null   Last API error (keys: exception, …)
@@ -201,6 +204,23 @@
                 <small class="text-muted">{{ __('Must match the location path your nginx/Apache config uses for the authenticated embed route — see README.', 'grafana') }}</small>
             </div>
 
+            {# --- Proxy shared secret (read-only with copy button) --- #}
+            <div class="grafana_field">
+                <label class="grafana_label" for="grafana_proxy_secret">
+                    {{ __('Proxy shared secret', 'grafana') }}
+                </label>
+                <div class="input-group grafana_control">
+                    <input type="text" class="form-control" id="grafana_proxy_secret"
+                           value="{{ proxy_secret }}" readonly>
+                    <button type="button" class="btn btn-outline-secondary grafana-copy-clipboard"
+                            data-copy-target="grafana_proxy_secret">
+                        <i class="ti ti-clipboard grafana-copy-icon"></i>
+                        <span class="grafana-copy-text">{{ __('Copy', 'grafana') }}</span>
+                    </button>
+                </div>
+                <small class="text-muted">{{ __('Paste this exact value into the Grafana-side web server config that tells your GLPI-originated traffic apart from anyone hitting Grafana\'s own URL directly — see README. Regenerating it (below) breaks the proxy until that config is updated to match.', 'grafana') }}</small>
+            </div>
+
             {# --- JWKS URL (read-only with copy button) --- #}
             <div class="grafana_field">
                 <label class="grafana_label" for="grafana_jwks_url">
@@ -209,9 +229,10 @@
                 <div class="input-group grafana_control">
                     <input type="text" class="form-control" id="grafana_jwks_url"
                            value="{{ jwks_url }}" readonly>
-                    <button id="copy_clipboard" type="button" class="btn btn-outline-secondary">
-                        <i id="button_icon" class="ti ti-clipboard"></i>
-                        <span id="button_text">{{ __('Copy', 'grafana') }}</span>
+                    <button type="button" class="btn btn-outline-secondary grafana-copy-clipboard"
+                            data-copy-target="grafana_jwks_url">
+                        <i class="ti ti-clipboard grafana-copy-icon"></i>
+                        <span class="grafana-copy-text">{{ __('Copy', 'grafana') }}</span>
                     </button>
                 </div>
             </div>
@@ -337,6 +358,16 @@
                     <button type="submit" name="rotate_keys" value="1" class="btn btn-outline-danger">
                         <i class="ti ti-refresh"></i>
                         <span>{{ __('Rotate signing keys now', 'grafana') }}</span>
+                    </button>
+                </form>
+
+                <form name="form_rotate_proxy_secret" action="{{ form_url }}" method="post"
+                      onsubmit="return confirm('{{ __('The reverse proxy will stop authenticating users until you update the matching value in your Grafana-side web server config. Continue?', 'grafana')|e('js') }}');">
+                    <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+
+                    <button type="submit" name="rotate_proxy_secret" value="1" class="btn btn-outline-danger">
+                        <i class="ti ti-refresh"></i>
+                        <span>{{ __('Regenerate proxy shared secret', 'grafana') }}</span>
                     </button>
                 </form>
             </div>
