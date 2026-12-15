@@ -30,7 +30,7 @@
  # -------------------------------------------------------------------------
  # Grafana plugin for GLPI
  # -------------------------------------------------------------------------
- # Plugin configuration form (shown in Setup → General → Grafana tab).
+ # Plugin configuration page (its own entry under Setup → Grafana).
  #
  # Variables:
  #   form_url        string       POST target for the config form
@@ -43,6 +43,7 @@
  #   api_status      array|null   label => bool map of API health checks
  #   last_error      array|null   Last API error (keys: exception, …)
  #   dashboards_url  string       URL of front/dashboards.php
+ #   rights_url      string       URL of front/rights.php
  #   auth_modes      array        value => translated label, for the auth_mode select
  # -------------------------------------------------------------------------
  #}
@@ -102,276 +103,361 @@
     })();
     </script>
 
-    <form name="form" action="{{ form_url }}" method="post">
-        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
-
-        <div id="base_config" class="grafana_config_block">
-
-            {# --- Grafana URL --- #}
-            <div class="grafana_field">
-                <label class="grafana_label" for="grafanaconfig_url">
-                    {{ __('Grafana URL', 'grafana') }}
-                </label>
-                <input type="text" name="url"
-                       value="{{ current_config.url }}"
-                       placeholder="https://grafana.domain"
-                       required
-                       class="form-control grafana_control"
-                       id="grafanaconfig_url">
-            </div>
-
-            {# --- Username --- #}
-            <div class="grafana_field">
-                <label class="grafana_label" for="grafanaconfig_username">
-                    {{ __('Dedicated Grafana user', 'grafana') }}
-                </label>
-                <input type="text" name="username"
-                       value="{{ current_config.username }}"
-                       required
-                       class="form-control grafana_control"
-                       id="grafanaconfig_username">
-            </div>
-
-            {# --- Password (never pre-filled) --- #}
-            <div class="grafana_field">
-                <label class="grafana_label" for="grafanaconfig_password">
-                    {{ __('Dedicated Grafana user password', 'grafana') }}
-                </label>
-                <input type="password" name="fakefield" style="display:none;">
-                <div class="input-group grafana_control">
-                    <input type="password" name="password"
-                           class="form-control"
-                           id="grafanaconfig_password">
-                    <button type="button" class="btn btn-outline-secondary" id="toggle_password"
-                            title="{{ __('Show/hide password', 'grafana') }}">
-                        <i class="ti ti-eye" id="password_eye_icon"></i>
-                    </button>
-                </div>
-            </div>
-
-            {# --- Auth mode --- #}
-            <div class="grafana_field">
-                <label class="grafana_label" for="grafanaconfig_auth_mode">
-                    {{ __('Authentication mode', 'grafana') }}
-                </label>
-                <select name="auth_mode" class="form-select grafana_control" id="grafanaconfig_auth_mode">
-                    {% for value, label in auth_modes %}
-                        <option value="{{ value }}" {{ (current_config.auth_mode ?? 'legacy') == value ? 'selected' : '' }}>
-                            {{ label }}
-                        </option>
-                    {% endfor %}
-                </select>
-                <small class="text-muted">{{ __('"One Grafana account per GLPI user" removes the shared-account risk described above, but requires the configured Grafana user to have Grafana Admin privileges.', 'grafana') }}</small>
-            </div>
-
-            {# --- Reverse proxy mode --- #}
-            <div class="grafana_field">
-                <div class="form-check">
-                    <input type="hidden" name="proxy_enabled" value="0">
-                    <input type="checkbox" class="form-check-input"
-                           name="proxy_enabled"
-                           value="1"
-                           id="grafana_proxy_enabled"
-                           {{ current_config.proxy_enabled ? 'checked' : '' }}>
-                    <label class="form-check-label" for="grafana_proxy_enabled">
-                        {{ __('Route dashboards through a reverse proxy (removes the token from the dashboard URL)', 'grafana') }}
-                    </label>
-                </div>
-                <small class="text-muted">{{ __('Requires nginx/Apache configured as described in the README — do not enable this without that setup in place.', 'grafana') }}</small>
-            </div>
-
-            <div class="grafana_field">
-                <label class="grafana_label" for="grafanaconfig_proxy_base_url">
-                    {{ __('Proxy base URL', 'grafana') }}
-                </label>
-                <input type="text" name="proxy_base_url"
-                       value="{{ current_config.proxy_base_url ?? '' }}"
-                       placeholder="https://your-glpi-url"
-                       class="form-control grafana_control"
-                       id="grafanaconfig_proxy_base_url">
-                <small class="text-muted">{{ __('The URL the browser should use to reach the embed route — normally your GLPI URL, not the Grafana URL above. Leave empty to reuse the Grafana URL field (only correct if nginx/Apache reverse-proxies Grafana under that same domain). See README.', 'grafana') }}</small>
-            </div>
-
-            <div class="grafana_field">
-                <label class="grafana_label" for="grafanaconfig_proxy_embed_path">
-                    {{ __('Proxy embed path', 'grafana') }}
-                </label>
-                <input type="text" name="proxy_embed_path"
-                       value="{{ current_config.proxy_embed_path ?? '/embed' }}"
-                       placeholder="/embed"
-                       class="form-control grafana_control"
-                       id="grafanaconfig_proxy_embed_path">
-                <small class="text-muted">{{ __('Must match the location path your nginx/Apache config uses for the authenticated embed route — see README.', 'grafana') }}</small>
-            </div>
-
-            {# --- Proxy shared secret (read-only with copy button) --- #}
-            <div class="grafana_field">
-                <label class="grafana_label" for="grafana_proxy_secret">
-                    {{ __('Proxy shared secret', 'grafana') }}
-                </label>
-                <div class="input-group grafana_control">
-                    <input type="text" class="form-control" id="grafana_proxy_secret"
-                           value="{{ proxy_secret }}" readonly>
-                    <button type="button" class="btn btn-outline-secondary grafana-copy-clipboard"
-                            data-copy-target="grafana_proxy_secret">
-                        <i class="ti ti-clipboard grafana-copy-icon"></i>
-                        <span class="grafana-copy-text">{{ __('Copy', 'grafana') }}</span>
-                    </button>
-                </div>
-                <small class="text-muted">{{ __('Paste this exact value into the Grafana-side web server config that tells your GLPI-originated traffic apart from anyone hitting Grafana\'s own URL directly — see README. Regenerating it (below) breaks the proxy until that config is updated to match.', 'grafana') }}</small>
-            </div>
-
-            {# --- JWKS URL (read-only with copy button) --- #}
-            <div class="grafana_field">
-                <label class="grafana_label" for="grafana_jwks_url">
-                    {{ __('JWKS url', 'grafana') }}
-                </label>
-                <div class="input-group grafana_control">
-                    <input type="text" class="form-control" id="grafana_jwks_url"
-                           value="{{ jwks_url }}" readonly>
-                    <button type="button" class="btn btn-outline-secondary grafana-copy-clipboard"
-                            data-copy-target="grafana_jwks_url">
-                        <i class="ti ti-clipboard grafana-copy-icon"></i>
-                        <span class="grafana-copy-text">{{ __('Copy', 'grafana') }}</span>
-                    </button>
-                </div>
-            </div>
-
-            {# --- Light mode checkbox --- #}
-            <div class="grafana_field">
-                <div class="form-check">
-                    <input type="hidden" name="lightmode" value="0">
-                    <input type="checkbox" class="form-check-input"
-                           name="lightmode"
-                           id="grafana_lightmode"
-                           {{ current_config.lightmode ? 'checked' : '' }}>
-                    <label class="form-check-label" for="grafana_lightmode">
-                        {{ __('Grafana light mode theme', 'grafana') }}
-                    </label>
-                </div>
-            </div>
-
-            {# --- Token lifetime --- #}
-            <div class="grafana_field">
-                <label class="grafana_label" for="grafanaconfig_token_lifetime">
-                    {{ __('JWT token lifetime (minutes)', 'grafana') }}
-                </label>
-                <input type="number" name="token_lifetime"
-                       value="{{ current_config.token_lifetime ?? 3 }}"
-                       min="3"
-                       class="form-control grafana_control"
-                       id="grafanaconfig_token_lifetime"
-                       style="max-width:100px;">
-                <small class="text-muted">{{ __('Minimum 3 minutes (the default). Shorter values reduce the exposure window if a token is leaked, but increase refresh frequency — raise it if that frequent iframe refresh becomes noticeable. Only applies without the reverse proxy; proxy mode authenticates per request instead.', 'grafana') }}</small>
-            </div>
-
-            {# Hidden inputs for clipboard JS translations #}
-            <input type="hidden" name="copy"   id="translated_copy"   value="{{ __('Copy', 'grafana') }}">
-            <input type="hidden" name="copied" id="translated_copied" value="{{ __('Copied!', 'grafana') }}">
-
-            <input type="hidden" name="config_class"   value="GlpiPlugin\Grafana\Config">
-            <input type="hidden" name="config_context" value="plugin:grafana">
-
-            <button type="submit" name="update" value="1" class="btn btn-primary">
-                <i class="ti ti-device-floppy"></i>
-                <span>{{ _x('button', 'Save') }}</span>
-            </button>
-
-        </div>
-    </form>
-
-    {# ── URL params form ───────────────────────────────────────────────── #}
-    <h1>{{ __('GLPI context variables for Grafana', 'grafana') }}</h1>
-
-    <form name="form_url_params" action="{{ form_url }}" method="post">
+    {# Declared once, empty — fields scattered across the "Connection" / "Reverse
+       proxy" / "JWT" / "Appearance" tabs below all reference it via the HTML5
+       form="..." attribute instead of being DOM descendants of it, so a single
+       Save button (duplicated per tab purely so it's visible whichever one is
+       open) submits all of them together as one save action. #}
+    <form id="grafana_main_form" action="{{ form_url }}" method="post">
         <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="config_class"   value="GlpiPlugin\Grafana\Config">
         <input type="hidden" name="config_context" value="plugin:grafana">
-
-        <div class="grafana_config_block">
-            <p class="text-muted mb-3" style="font-size:.9em;">
-                {{ __('Selected fields are appended to the Grafana iframe URL as dashboard variables (var-&lt;key&gt;=&lt;value&gt;). Configure matching variables in each Grafana dashboard.', 'grafana') }}
-            </p>
-
-            <div class="row row-cols-1 row-cols-md-2 g-2">
-                {% for key, label in url_params_pool %}
-                    <div class="col">
-                        <div class="form-check">
-                            <input type="hidden"   name="url_param_{{ key }}" value="0">
-                            <input type="checkbox" name="url_param_{{ key }}" value="1"
-                                   class="form-check-input"
-                                   id="url_param_{{ key }}"
-                                   {{ (current_config['url_param_' ~ key] ?? '0') == '1' ? 'checked' : '' }}>
-                            <label class="form-check-label" for="url_param_{{ key }}">
-                                {{ label }}
-                                <code class="ms-1" style="font-size:.8em;">var-{{ key }}</code>
-                            </label>
-                        </div>
-                    </div>
-                {% endfor %}
-            </div>
-
-            <button type="submit" name="update_url_params" value="1" class="btn btn-primary mt-3">
-                <i class="ti ti-device-floppy"></i>
-                <span>{{ _x('button', 'Save') }}</span>
-            </button>
-        </div>
     </form>
 
-    {% if is_valid %}
+    <ul class="nav nav-tabs mt-4" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="grafana-tab-connection-btn" data-bs-toggle="tab"
+                    data-bs-target="#grafana-tab-connection" type="button" role="tab">
+                <i class="ti ti-plug me-1"></i>{{ __('Connection', 'grafana') }}
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="grafana-tab-proxy-btn" data-bs-toggle="tab"
+                    data-bs-target="#grafana-tab-proxy" type="button" role="tab">
+                <i class="ti ti-arrows-exchange me-1"></i>{{ __('Reverse proxy', 'grafana') }}
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="grafana-tab-jwt-btn" data-bs-toggle="tab"
+                    data-bs-target="#grafana-tab-jwt" type="button" role="tab">
+                <i class="ti ti-key me-1"></i>{{ __('JWT / no-proxy mode', 'grafana') }}
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="grafana-tab-appearance-btn" data-bs-toggle="tab"
+                    data-bs-target="#grafana-tab-appearance" type="button" role="tab">
+                <i class="ti ti-palette me-1"></i>{{ __('Appearance', 'grafana') }}
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="grafana-tab-variables-btn" data-bs-toggle="tab"
+                    data-bs-target="#grafana-tab-variables" type="button" role="tab">
+                <i class="ti ti-variable me-1"></i>{{ __('Context variables', 'grafana') }}
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="grafana-tab-diagnostics-btn" data-bs-toggle="tab"
+                    data-bs-target="#grafana-tab-diagnostics" type="button" role="tab">
+                <i class="ti ti-stethoscope me-1"></i>{{ __('Diagnostics and actions', 'grafana') }}
+            </button>
+        </li>
+    </ul>
 
-        <h1>{{ __('API status', 'grafana') }}</h1>
-        <ul>
-            {% for label, ok in api_status %}
-                <li>
-                    <img src="{{ config('root_doc') }}/pics/{{ ok ? 'greenbutton.png' : 'redbutton.png' }}" alt="">
-                    &nbsp;{{ label }}
-                </li>
-            {% endfor %}
-        </ul>
+    <div class="tab-content border border-top-0 p-3 mb-4">
 
-        {% if last_error %}
-            <h1>{{ __('Last Error', 'grafana') }}</h1>
-            {% if last_error.exception is defined %}
-                {{ last_error.exception }}
-            {% else %}
-                {% for key, val in last_error %}
-                    {% if val is not iterable %}
-                        <div><strong>{{ key }}:</strong> {{ val }}</div>
-                    {% endif %}
-                {% endfor %}
-            {% endif %}
-        {% endif %}
+        {# ── Connection ──────────────────────────────────────────────── #}
+        <div class="tab-pane fade show active" id="grafana-tab-connection" role="tabpanel">
+            <div class="grafana_config_block">
 
-        <div id="actions">
-            <h1>{{ __('Action(s)', 'grafana') }}</h1>
-            <div class="btn-group-vertical">
-                <a href="{{ dashboards_url }}" class="btn btn-outline-secondary">
-                    <i class="ti ti-chart-infographic"></i>
-                    <span>{{ __('Show reports and dashboards specifications', 'grafana') }}</span>
-                </a>
+                <div class="grafana_field">
+                    <label class="grafana_label" for="grafanaconfig_url">
+                        {{ __('Grafana URL', 'grafana') }}
+                    </label>
+                    <input type="text" name="url" form="grafana_main_form"
+                           value="{{ current_config.url }}"
+                           placeholder="https://grafana.domain"
+                           required
+                           class="form-control grafana_control"
+                           id="grafanaconfig_url">
+                </div>
 
-                <form name="form_rotate_keys" action="{{ form_url }}" method="post"
-                      onsubmit="return confirm('{{ __('Rotating invalidates all unused tokens immediately. Continue?', 'grafana')|e('js') }}');">
-                    <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                <div class="grafana_field">
+                    <label class="grafana_label" for="grafanaconfig_username">
+                        {{ __('Dedicated Grafana user', 'grafana') }}
+                    </label>
+                    <input type="text" name="username" form="grafana_main_form"
+                           value="{{ current_config.username }}"
+                           required
+                           class="form-control grafana_control"
+                           id="grafanaconfig_username">
+                </div>
 
-                    <button type="submit" name="rotate_keys" value="1" class="btn btn-outline-danger">
-                        <i class="ti ti-refresh"></i>
-                        <span>{{ __('Rotate signing keys now', 'grafana') }}</span>
-                    </button>
-                </form>
+                {# --- Password (never pre-filled) --- #}
+                <div class="grafana_field">
+                    <label class="grafana_label" for="grafanaconfig_password">
+                        {{ __('Dedicated Grafana user password', 'grafana') }}
+                    </label>
+                    <input type="password" name="fakefield" style="display:none;">
+                    <div class="input-group grafana_control">
+                        <input type="password" name="password" form="grafana_main_form"
+                               class="form-control"
+                               id="grafanaconfig_password">
+                        <button type="button" class="btn btn-outline-secondary" id="toggle_password"
+                                title="{{ __('Show/hide password', 'grafana') }}">
+                            <i class="ti ti-eye" id="password_eye_icon"></i>
+                        </button>
+                    </div>
+                </div>
 
-                <form name="form_rotate_proxy_secret" action="{{ form_url }}" method="post"
-                      onsubmit="return confirm('{{ __('The reverse proxy will stop authenticating users until you update the matching value in your Grafana-side web server config. Continue?', 'grafana')|e('js') }}');">
-                    <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                <div class="grafana_field">
+                    <label class="grafana_label" for="grafanaconfig_auth_mode">
+                        {{ __('Authentication mode', 'grafana') }}
+                    </label>
+                    <select name="auth_mode" form="grafana_main_form" class="form-select grafana_control" id="grafanaconfig_auth_mode">
+                        {% for value, label in auth_modes %}
+                            <option value="{{ value }}" {{ (current_config.auth_mode ?? 'legacy') == value ? 'selected' : '' }}>
+                                {{ label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                    <small class="text-muted">{{ __('"One Grafana account per GLPI user" removes the shared-account risk described above, but requires the configured Grafana user to have Grafana Admin privileges.', 'grafana') }}</small>
+                </div>
 
-                    <button type="submit" name="rotate_proxy_secret" value="1" class="btn btn-outline-danger">
-                        <i class="ti ti-refresh"></i>
-                        <span>{{ __('Regenerate proxy shared secret', 'grafana') }}</span>
-                    </button>
-                </form>
+                <button type="submit" form="grafana_main_form" name="update" value="1" class="btn btn-primary">
+                    <i class="ti ti-device-floppy"></i>
+                    <span>{{ _x('button', 'Save') }}</span>
+                </button>
             </div>
         </div>
 
-    {% endif %}
+        {# ── Reverse proxy ───────────────────────────────────────────── #}
+        <div class="tab-pane fade" id="grafana-tab-proxy" role="tabpanel">
+            <div class="grafana_config_block">
+
+                <div class="grafana_field">
+                    <div class="form-check">
+                        <input type="hidden" name="proxy_enabled" value="0" form="grafana_main_form">
+                        <input type="checkbox" class="form-check-input" form="grafana_main_form"
+                               name="proxy_enabled"
+                               value="1"
+                               id="grafana_proxy_enabled"
+                               {{ current_config.proxy_enabled ? 'checked' : '' }}>
+                        <label class="form-check-label" for="grafana_proxy_enabled">
+                            {{ __('Route dashboards through a reverse proxy (removes the token from the dashboard URL)', 'grafana') }}
+                        </label>
+                    </div>
+                    <small class="text-muted">{{ __('Requires nginx/Apache configured as described in the README — do not enable this without that setup in place.', 'grafana') }}</small>
+                </div>
+
+                <div class="grafana_field">
+                    <label class="grafana_label" for="grafanaconfig_proxy_base_url">
+                        {{ __('Proxy base URL', 'grafana') }}
+                    </label>
+                    <input type="text" name="proxy_base_url" form="grafana_main_form"
+                           value="{{ current_config.proxy_base_url ?? '' }}"
+                           placeholder="https://your-glpi-url"
+                           class="form-control grafana_control"
+                           id="grafanaconfig_proxy_base_url">
+                    <small class="text-muted">{{ __('The URL the browser should use to reach the embed route — normally your GLPI URL, not the Grafana URL above. Leave empty to reuse the Grafana URL field (only correct if nginx/Apache reverse-proxies Grafana under that same domain). See README.', 'grafana') }}</small>
+                </div>
+
+                <div class="grafana_field">
+                    <label class="grafana_label" for="grafanaconfig_proxy_embed_path">
+                        {{ __('Proxy embed path', 'grafana') }}
+                    </label>
+                    <input type="text" name="proxy_embed_path" form="grafana_main_form"
+                           value="{{ current_config.proxy_embed_path ?? '/embed' }}"
+                           placeholder="/embed"
+                           class="form-control grafana_control"
+                           id="grafanaconfig_proxy_embed_path">
+                    <small class="text-muted">{{ __('Must match the location path your nginx/Apache config uses for the authenticated embed route — see README.', 'grafana') }}</small>
+                </div>
+
+                {# --- Proxy shared secret (read-only with copy button) --- #}
+                <div class="grafana_field">
+                    <label class="grafana_label" for="grafana_proxy_secret">
+                        {{ __('Proxy shared secret', 'grafana') }}
+                    </label>
+                    <div class="input-group grafana_control">
+                        <input type="text" class="form-control" id="grafana_proxy_secret"
+                               value="{{ proxy_secret }}" readonly>
+                        <button type="button" class="btn btn-outline-secondary grafana-copy-clipboard"
+                                data-copy-target="grafana_proxy_secret">
+                            <i class="ti ti-clipboard grafana-copy-icon"></i>
+                            <span class="grafana-copy-text">{{ __('Copy', 'grafana') }}</span>
+                        </button>
+                    </div>
+                    <small class="text-muted">{{ __('Paste this exact value into the Grafana-side web server config that tells your GLPI-originated traffic apart from anyone hitting Grafana\'s own URL directly — see README. Regenerating it (Diagnostics tab) breaks the proxy until that config is updated to match.', 'grafana') }}</small>
+                </div>
+
+                <button type="submit" form="grafana_main_form" name="update" value="1" class="btn btn-primary">
+                    <i class="ti ti-device-floppy"></i>
+                    <span>{{ _x('button', 'Save') }}</span>
+                </button>
+            </div>
+        </div>
+
+        {# ── JWT / no-proxy mode ──────────────────────────────────────── #}
+        <div class="tab-pane fade" id="grafana-tab-jwt" role="tabpanel">
+            <div class="grafana_config_block">
+
+                {# --- Token lifetime --- #}
+                <div class="grafana_field">
+                    <label class="grafana_label" for="grafanaconfig_token_lifetime">
+                        {{ __('JWT token lifetime (minutes)', 'grafana') }}
+                    </label>
+                    <input type="number" name="token_lifetime" form="grafana_main_form"
+                           value="{{ current_config.token_lifetime ?? 3 }}"
+                           min="3"
+                           class="form-control grafana_control"
+                           id="grafanaconfig_token_lifetime"
+                           style="max-width:100px;">
+                    <small class="text-muted">{{ __('Minimum 3 minutes (the default). Shorter values reduce the exposure window if a token is leaked, but increase refresh frequency — raise it if that frequent iframe refresh becomes noticeable. Only applies without the reverse proxy; proxy mode authenticates per request instead.', 'grafana') }}</small>
+                </div>
+
+                {# --- JWKS URL (read-only with copy button) --- #}
+                <div class="grafana_field">
+                    <label class="grafana_label" for="grafana_jwks_url">
+                        {{ __('JWKS url', 'grafana') }}
+                    </label>
+                    <div class="input-group grafana_control">
+                        <input type="text" class="form-control" id="grafana_jwks_url"
+                               value="{{ jwks_url }}" readonly>
+                        <button type="button" class="btn btn-outline-secondary grafana-copy-clipboard"
+                                data-copy-target="grafana_jwks_url">
+                            <i class="ti ti-clipboard grafana-copy-icon"></i>
+                            <span class="grafana-copy-text">{{ __('Copy', 'grafana') }}</span>
+                        </button>
+                    </div>
+                    <small class="text-muted">{{ __('Give this URL to Grafana so it can verify the signed tokens this plugin issues — see README.', 'grafana') }}</small>
+                </div>
+
+                <button type="submit" form="grafana_main_form" name="update" value="1" class="btn btn-primary">
+                    <i class="ti ti-device-floppy"></i>
+                    <span>{{ _x('button', 'Save') }}</span>
+                </button>
+            </div>
+        </div>
+
+        {# ── Appearance ───────────────────────────────────────────────── #}
+        <div class="tab-pane fade" id="grafana-tab-appearance" role="tabpanel">
+            <div class="grafana_config_block">
+
+                <div class="grafana_field">
+                    <div class="form-check">
+                        <input type="hidden" name="lightmode" value="0" form="grafana_main_form">
+                        <input type="checkbox" class="form-check-input" form="grafana_main_form"
+                               name="lightmode"
+                               id="grafana_lightmode"
+                               {{ current_config.lightmode ? 'checked' : '' }}>
+                        <label class="form-check-label" for="grafana_lightmode">
+                            {{ __('Grafana light mode theme', 'grafana') }}
+                        </label>
+                    </div>
+                </div>
+
+                <button type="submit" form="grafana_main_form" name="update" value="1" class="btn btn-primary">
+                    <i class="ti ti-device-floppy"></i>
+                    <span>{{ _x('button', 'Save') }}</span>
+                </button>
+            </div>
+        </div>
+
+        {# ── Context variables (own form, own save action) ──────────────── #}
+        <div class="tab-pane fade" id="grafana-tab-variables" role="tabpanel">
+            <form name="form_url_params" action="{{ form_url }}" method="post">
+                <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="config_class"   value="GlpiPlugin\Grafana\Config">
+                <input type="hidden" name="config_context" value="plugin:grafana">
+
+                <div class="grafana_config_block">
+                    <p class="text-muted mb-3" style="font-size:.9em;">
+                        {{ __('Selected fields are appended to the Grafana iframe URL as dashboard variables (var-&lt;key&gt;=&lt;value&gt;). Configure matching variables in each Grafana dashboard.', 'grafana') }}
+                    </p>
+
+                    <div class="row row-cols-1 row-cols-md-2 g-2">
+                        {% for key, label in url_params_pool %}
+                            <div class="col">
+                                <div class="form-check">
+                                    <input type="hidden"   name="url_param_{{ key }}" value="0">
+                                    <input type="checkbox" name="url_param_{{ key }}" value="1"
+                                           class="form-check-input"
+                                           id="url_param_{{ key }}"
+                                           {{ (current_config['url_param_' ~ key] ?? '0') == '1' ? 'checked' : '' }}>
+                                    <label class="form-check-label" for="url_param_{{ key }}">
+                                        {{ label }}
+                                        <code class="ms-1" style="font-size:.8em;">var-{{ key }}</code>
+                                    </label>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+
+                    <button type="submit" name="update_url_params" value="1" class="btn btn-primary mt-3">
+                        <i class="ti ti-device-floppy"></i>
+                        <span>{{ _x('button', 'Save') }}</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        {# ── Diagnostics and actions ──────────────────────────────────── #}
+        <div class="tab-pane fade" id="grafana-tab-diagnostics" role="tabpanel">
+            {% if is_valid %}
+
+                <h3>{{ __('API status', 'grafana') }}</h3>
+                <ul>
+                    {% for label, ok in api_status %}
+                        <li>
+                            <img src="{{ config('root_doc') }}/pics/{{ ok ? 'greenbutton.png' : 'redbutton.png' }}" alt="">
+                            &nbsp;{{ label }}
+                        </li>
+                    {% endfor %}
+                </ul>
+
+                {% if last_error %}
+                    <h3>{{ __('Last Error', 'grafana') }}</h3>
+                    {% if last_error.exception is defined %}
+                        {{ last_error.exception }}
+                    {% else %}
+                        {% for key, val in last_error %}
+                            {% if val is not iterable %}
+                                <div><strong>{{ key }}:</strong> {{ val }}</div>
+                            {% endif %}
+                        {% endfor %}
+                    {% endif %}
+                {% endif %}
+
+                <div id="actions">
+                    <h3>{{ __('Action(s)', 'grafana') }}</h3>
+                    <div class="btn-group-vertical">
+                        <a href="{{ dashboards_url }}" class="btn btn-outline-secondary">
+                            <i class="ti ti-chart-infographic"></i>
+                            <span>{{ __('Show reports and dashboards specifications', 'grafana') }}</span>
+                        </a>
+
+                        <form name="form_rotate_keys" action="{{ form_url }}" method="post"
+                              onsubmit="return confirm('{{ __('Rotating invalidates all unused tokens immediately. Continue?', 'grafana')|e('js') }}');">
+                            <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+
+                            <button type="submit" name="rotate_keys" value="1" class="btn btn-outline-danger">
+                                <i class="ti ti-refresh"></i>
+                                <span>{{ __('Rotate signing keys now', 'grafana') }}</span>
+                            </button>
+                        </form>
+
+                        <form name="form_rotate_proxy_secret" action="{{ form_url }}" method="post"
+                              onsubmit="return confirm('{{ __('The reverse proxy will stop authenticating users until you update the matching value in your Grafana-side web server config. Continue?', 'grafana')|e('js') }}');">
+                            <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+
+                            <button type="submit" name="rotate_proxy_secret" value="1" class="btn btn-outline-danger">
+                                <i class="ti ti-refresh"></i>
+                                <span>{{ __('Regenerate proxy shared secret', 'grafana') }}</span>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+            {% else %}
+                <p class="text-muted">
+                    {{ __('Save a valid Grafana URL and credentials in the Connection tab first — diagnostics and actions become available once the connection works.', 'grafana') }}
+                </p>
+            {% endif %}
+        </div>
+
+    </div>
+
+    {# Hidden inputs for clipboard JS translations #}
+    <input type="hidden" name="copy"   id="translated_copy"   value="{{ __('Copy', 'grafana') }}">
+    <input type="hidden" name="copied" id="translated_copied" value="{{ __('Copied!', 'grafana') }}">
 </div>
