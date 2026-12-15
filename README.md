@@ -196,6 +196,11 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
    # trust this header coming from the browser.
    proxy_set_header X-WEBAUTH-USER "";
    proxy_set_header X-WEBAUTH-USER $grafana_user;
+   # Lets the Grafana-side config (step 4 below) tell this GLPI-originated
+   # request apart from someone hitting Grafana's own URL directly. Copy
+   # the exact value from the plugin's config page ("Proxy shared
+   # secret") — never type it by hand on either side.
+   proxy_set_header X-Glpi-Grafana-Secret "your-plugin-config-proxy-secret";
    ```
 
    ```nginx
@@ -389,7 +394,36 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
    - **`[live] allowed_origins` is required, not optional, whenever "Proxy base URL" differs from "Grafana URL"** (the normal case — see step 1): the browser's dashboard page runs on your GLPI origin, so the `Origin` header on Grafana Live's websocket upgrade request is your GLPI URL, not Grafana's own. Grafana Live only validates `Origin` against its own `root_url` by default; without this, every websocket connection fails with a generic `400 Bad Request` that gives no indication this is the cause. This setting is unrelated to `auth.proxy`/the reverse proxy nginx config above — it's a separate Grafana-side check, so no nginx change fixes it.
    - Restart Grafana after changing `grafana.ini`.
 
-4. Enable the **Route dashboards through a reverse proxy** checkbox on the config page and save.
+4. **Protect direct access to Grafana against identity spoofing — mandatory, not optional.** `auth.proxy`'s `whitelist` above only restricts by source IP, and in most deployments everything that reaches Grafana — the legitimate embedded traffic from GLPI's web server, *and* anyone hitting your Grafana URL directly — arrives from the same place (typically `localhost`, since whatever fronts Grafana itself usually proxies to it over loopback). The whitelist can't tell those two apart. Without this step, **anyone who can reach your Grafana URL directly can set `X-WEBAUTH-USER` themselves and authenticate as any Grafana user — including an admin — with no GLPI session at all.**
+
+   Close this with the **Proxy shared secret** shown (with a copy button) on the plugin's config page — a random value the plugin generates for you, already sent as the `X-Glpi-Grafana-Secret` header by the `grafana-auth.conf` snippet in step 2. Configure whatever directly serves your Grafana URL (its own web server, likely on a different host than GLPI's) to only trust `X-WEBAUTH-USER` when that secret is present and correct. Example for **nginx**:
+
+   ```nginx
+   # On the server that directly fronts your Grafana URL — not the GLPI
+   # vhost from step 2, the other side.
+   map $http_x_glpi_grafana_secret $trusted_webauth_user {
+       default                            "";
+       "your-plugin-config-proxy-secret"  $http_x_webauth_user;
+   }
+
+   server {
+       # ... your existing Grafana server block ...
+
+       location / {
+           # Only ever forwards X-WEBAUTH-USER when the secret above
+           # matched — a direct request to this URL, lacking it, always
+           # gets "" here regardless of what X-WEBAUTH-USER value the
+           # client itself tried to send, and falls through to Grafana's
+           # own native login instead.
+           proxy_set_header X-WEBAUTH-USER $trusted_webauth_user;
+           proxy_pass http://localhost:3000; # Grafana itself
+       }
+   }
+   ```
+
+   Unconditionally clearing `X-WEBAUTH-USER` here (`proxy_set_header X-WEBAUTH-USER "";` with nothing else) is **not** a safe alternative — it would also block the legitimate header coming from GLPI's embed flow, since both arrive at this point indistinguishably. The `map` above is what lets the legitimate one through while still rejecting a spoofed one. If you ever regenerate the secret from the plugin's config page, update this value to match — until you do, the proxy stops authenticating anyone (regenerating does **not** affect native Grafana logins, only the proxy path).
+
+5. Enable the **Route dashboards through a reverse proxy** checkbox on the config page and save.
 
 ---
 
@@ -581,6 +615,12 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
    # setear el propio — nunca confiar en este header si viene del navegador.
    proxy_set_header X-WEBAUTH-USER "";
    proxy_set_header X-WEBAUTH-USER $grafana_user;
+   # Permite que la config del lado de Grafana (paso 4 de abajo) distinga
+   # este request originado en GLPI de alguien que le pega directo a la
+   # URL de Grafana. Copiar el valor exacto desde la página de config del
+   # plugin ("Proxy shared secret") — nunca tipearlo a mano en ninguno de
+   # los dos lados.
+   proxy_set_header X-Glpi-Grafana-Secret "tu-proxy-secret-de-la-config-del-plugin";
    ```
 
    ```nginx
@@ -778,4 +818,33 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
    - **`[live] allowed_origins` es obligatorio, no opcional, cada vez que "Proxy base URL" es distinto de "URL de Grafana"** (el caso normal — ver paso 1): la página del dashboard corre en el origen de GLPI, así que el header `Origin` del upgrade de websocket de Grafana Live es la URL de GLPI, no la propia de Grafana. Grafana Live por defecto solo valida el `Origin` contra su propio `root_url`; sin esto, cada conexión de websocket falla con un `400 Bad Request` genérico que no da ninguna pista de que esta sea la causa. Este ajuste no tiene relación con `auth.proxy`/la config de nginx de arriba — es un chequeo aparte del lado de Grafana, así que ningún cambio de nginx lo arregla.
    - Reiniciar Grafana después de cambiar `grafana.ini`.
 
-4. Activar el checkbox **Route dashboards through a reverse proxy** en la página de configuración y guardar.
+4. **Proteger el acceso directo a Grafana contra suplantación de identidad — obligatorio, no opcional.** El `whitelist` de `auth.proxy` de arriba solo restringe por IP de origen, y en la mayoría de las instalaciones todo lo que llega a Grafana —el tráfico legítimo embebido que viene del servidor web de GLPI, **y** cualquiera que le pegue directo a la URL de Grafana— llega desde el mismo lugar (típicamente `localhost`, porque lo que sea que esté delante de Grafana suele reenviarle por loopback). El whitelist no puede distinguir entre ambos casos. Sin este paso, **cualquiera que pueda llegar directo a la URL de Grafana puede setear `X-WEBAUTH-USER` él mismo y autenticarse como cualquier usuario de Grafana —incluido un admin— sin ninguna sesión de GLPI.**
+
+   Esto se cierra con el **Proxy shared secret** que se muestra (con botón de copiar) en la página de config del plugin — un valor aleatorio que el plugin genera solo, que ya se manda como header `X-Glpi-Grafana-Secret` desde el snippet `grafana-auth.conf` del paso 2. Configurar lo que sea que sirva directamente la URL de Grafana (su propio servidor web, probablemente en otro host que el de GLPI) para que solo confíe en `X-WEBAUTH-USER` cuando ese secreto esté presente y sea correcto. Ejemplo para **nginx**:
+
+   ```nginx
+   # En el servidor que sirve directamente tu URL de Grafana — no el
+   # vhost de GLPI del paso 2, el otro lado.
+   map $http_x_glpi_grafana_secret $trusted_webauth_user {
+       default                            "";
+       "tu-proxy-secret-de-la-config-del-plugin"  $http_x_webauth_user;
+   }
+
+   server {
+       # ... tu bloque server existente de Grafana ...
+
+       location / {
+           # Solo reenvía X-WEBAUTH-USER cuando el secreto de arriba
+           # coincidió — un request directo a esta URL, sin el secreto,
+           # siempre obtiene "" acá sin importar qué valor de
+           # X-WEBAUTH-USER haya intentado mandar el cliente, y cae al
+           # login nativo de Grafana.
+           proxy_set_header X-WEBAUTH-USER $trusted_webauth_user;
+           proxy_pass http://localhost:3000; # Grafana mismo
+       }
+   }
+   ```
+
+   Limpiar `X-WEBAUTH-USER` incondicionalmente acá (`proxy_set_header X-WEBAUTH-USER "";` y nada más) **no** es una alternativa segura — también bloquearía el header legítimo que viene del embed de GLPI, porque ambos llegan a este punto de forma indistinguible. El `map` de arriba es lo que deja pasar el legítimo sin dejar de rechazar uno falsificado. Si en algún momento se regenera el secreto desde la página de config del plugin, hay que actualizar este valor para que coincida — hasta que se haga, el proxy deja de autenticar a cualquiera (regenerarlo no afecta los logins nativos de Grafana, solo el camino del proxy).
+
+5. Activar el checkbox **Route dashboards through a reverse proxy** en la página de configuración y guardar.
