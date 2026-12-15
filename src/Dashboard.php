@@ -256,7 +256,7 @@ class Dashboard extends CommonDBTM
             $templateVars['iframe_src']     = $baseIframeUrl . '&auth_token=' . $token_string;
             $templateVars['initial_token']  = $token_string;
             $templateVars['refresh_url']    = $CFG_GLPI['url_base'] . '/plugins/grafana/ajax/refresh_token.php';
-            $templateVars['token_lifetime'] = max(3, (int) ($config['token_lifetime'] ?? 10));
+            $templateVars['token_lifetime'] = max(3, (int) ($config['token_lifetime'] ?? 3));
         }
 
         TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', $templateVars);

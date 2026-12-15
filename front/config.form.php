@@ -95,7 +95,7 @@ if (isset($_REQUEST["empty_button"])) {
 
     $input = [
         'lightmode'        => (int) ($_POST['lightmode'] ?? 0),
-        'token_lifetime'   => max(3, (int) ($_POST['token_lifetime'] ?? 10)),
+        'token_lifetime'   => max(3, (int) ($_POST['token_lifetime'] ?? 3)),
         'proxy_enabled'    => (int) ($_POST['proxy_enabled'] ?? 0),
         'proxy_embed_path' => GrafanaConfig::normalizeEmbedPath($_POST['proxy_embed_path'] ?? ''),
     ];
