@@ -219,6 +219,74 @@ $(function() {
       } catch (e) {}
    }
 
+   // Diagnostics tab: the checks call Grafana's API (a few seconds at worst
+   // when it doesn't answer), so they run when the tab is first opened and
+   // from its button — never on every load of the config page.
+   var diagnostics       = document.getElementById('grafana_diagnostics');
+   var diagnosticsTabBtn = document.getElementById('grafana-tab-diagnostics-btn');
+   var diagnosticsRan    = false;
+
+   function grafanaDiagnosticsMessage(className, text, withSpinner) {
+      var box = document.createElement('div');
+      box.className = className;
+      if (withSpinner) {
+         var spinner = document.createElement('span');
+         spinner.className = 'spinner-border spinner-border-sm me-2';
+         spinner.setAttribute('aria-hidden', 'true');
+         box.appendChild(spinner);
+      }
+      box.appendChild(document.createTextNode(text));
+      return box;
+   }
+
+   function grafanaRunDiagnostics() {
+      var button  = document.getElementById('grafana_diagnostics_run');
+      var results = document.getElementById('grafana_diagnostics_results');
+
+      diagnosticsRan  = true;
+      button.disabled = true;
+      results.setAttribute('aria-busy', 'true');
+      results.replaceChildren(grafanaDiagnosticsMessage('text-muted', diagnostics.dataset.runningLabel, true));
+
+      fetch(diagnostics.dataset.url, {
+         credentials: 'same-origin',
+         headers: {'X-Requested-With': 'XMLHttpRequest'},
+      })
+         .then(function(response) {
+            if (!response.ok) {
+               throw new Error(diagnostics.dataset.failedLabel + ' (HTTP ' + response.status + ').');
+            }
+            return response.text();
+         })
+         .then(function(html) {
+            // An expired session answers with GLPI's login page, not an error
+            // code. DOMParser keeps any <script> in an unexpected answer
+            // inert, and only our own marked node is inserted.
+            var parsed = new DOMParser().parseFromString(html, 'text/html');
+            var node   = parsed.querySelector('[data-grafana-diagnostics]');
+            if (!node) {
+               throw new Error(diagnostics.dataset.unexpectedLabel);
+            }
+            results.replaceChildren(document.importNode(node, true));
+         })
+         .catch(function(error) {
+            results.replaceChildren(grafanaDiagnosticsMessage('alert alert-danger', error.message, false));
+         })
+         .finally(function() {
+            button.disabled = false;
+            results.removeAttribute('aria-busy');
+         });
+   }
+
+   if (diagnostics && diagnosticsTabBtn) {
+      diagnosticsTabBtn.addEventListener('shown.bs.tab', function() {
+         if (!diagnosticsRan) {
+            grafanaRunDiagnostics();
+         }
+      });
+      document.getElementById('grafana_diagnostics_run').addEventListener('click', grafanaRunDiagnostics);
+   }
+
    if (configPage) {
       var tabToOpen = window.location.hash.replace(/^#/, '') || grafanaSessionGet(TAB_STORAGE_KEY);
       grafanaSessionSet(TAB_STORAGE_KEY, null);

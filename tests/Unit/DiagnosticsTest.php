@@ -309,6 +309,35 @@ final class DiagnosticsTest extends TestCase
         $this->assertSame(['allow_embedding' => Diagnostics::OK, 'jwt_enabled' => Diagnostics::ERROR], $off);
     }
 
+    public function testRenderedFragment(): void
+    {
+        $results = array_merge(
+            Diagnostics::checkGlpiSide(self::config(['proxy_embed_path' => '/<b>x</b>']), self::SECRET, self::cron()),
+            Diagnostics::checkGrafanaAccount(self::config(), null, '<script>alert(1)</script>'),
+        );
+        $html = Diagnostics::render($results, '2026-12-16 10:00:00');
+
+        // The JS only inserts a fragment carrying this marker.
+        $this->assertStringContainsString('data-grafana-diagnostics', $html);
+        $this->assertStringContainsString('Errors: 1 — warnings: 1.', $html);
+        $this->assertStringContainsString('2026-12-16 10:00:00', $html);
+
+        // Details come from config values and Grafana's answers: escaped.
+        $this->assertStringNotContainsString('<script>', $html);
+        $this->assertStringContainsString('&lt;script&gt;', $html);
+        $this->assertStringNotContainsString('<b>x</b>', $html);
+
+        $this->assertStringContainsString('data-diagnostic="api_login" data-status="error"', $html);
+        $this->assertStringContainsString('GLPI side', $html);
+        $this->assertStringContainsString('Grafana account', $html);
+        // No settings results: its heading isn't shown.
+        $this->assertStringNotContainsString('grafana.ini', $html);
+
+        $this->assertStringContainsString('No problems found.', Diagnostics::render(
+            Diagnostics::checkGlpiSide(self::config(), self::SECRET, self::cron()),
+        ));
+    }
+
     public function testExpectClaims(): void
     {
         $check = static fn(string $claims, string $mode = 'per_user'): string => self::statuses(

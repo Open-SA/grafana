@@ -39,9 +39,8 @@
  #   proxy_secret    string       Reverse-proxy shared secret (README) — pasted
  #                                into the Grafana-side web server config, not
  #                                used anywhere else in this template
- #   is_valid        bool         Whether the current config can reach Grafana
- #   api_status      array|null   label => bool map of API health checks
- #   last_error      array|null   Last API error (keys: exception, …)
+ #   is_valid        bool         Whether Grafana URL and credentials are saved
+ #   diagnostics_url string       URL of ajax/diagnostics.php (Diagnostics tab)
  #   dashboards_url  string       URL of front/dashboards.php
  #   rights_url      string       URL of front/rights.php
  #   auth_modes      array        value => translated label, for the auth_mode select
@@ -407,33 +406,29 @@
 
         {# ── Diagnostics and actions ──────────────────────────────────── #}
         <div class="tab-pane fade" id="grafana-tab-diagnostics" role="tabpanel">
+            {# Filled by public/js/grafana.js the first time this tab opens:
+               the checks call Grafana's API, so they don't run on every load. #}
+            <div id="grafana_diagnostics" data-url="{{ diagnostics_url }}"
+                 data-running-label="{{ __('Running the checks…', 'grafana') }}"
+                 data-failed-label="{{ __('The checks could not be run', 'grafana') }}"
+                 data-unexpected-label="{{ __('Unexpected answer from GLPI — has your session expired? Reload the page.', 'grafana') }}">
+                <div class="d-flex align-items-center gap-3 mb-2">
+                    <h3 class="mb-0 flex-grow-1">{{ __('Diagnostics', 'grafana') }}</h3>
+                    <button type="button" class="btn btn-outline-primary" id="grafana_diagnostics_run">
+                        <i class="ti ti-player-play"></i>
+                        <span>{{ __('Run the checks', 'grafana') }}</span>
+                    </button>
+                </div>
+                <p class="text-muted">
+                    {{ __('Checks the saved configuration (not unsaved changes in the other tabs) on the GLPI side and, through its API, on the Grafana side. Nothing is modified.', 'grafana') }}
+                </p>
+                <div id="grafana_diagnostics_results" aria-live="polite"></div>
+            </div>
+
             {% if is_valid %}
 
-                <h3>{{ __('API status', 'grafana') }}</h3>
-                <ul>
-                    {% for label, ok in api_status %}
-                        <li>
-                            <img src="{{ config('root_doc') }}/pics/{{ ok ? 'greenbutton.png' : 'redbutton.png' }}" alt="">
-                            &nbsp;{{ label }}
-                        </li>
-                    {% endfor %}
-                </ul>
-
-                {% if last_error %}
-                    <h3>{{ __('Last Error', 'grafana') }}</h3>
-                    {% if last_error.exception is defined %}
-                        {{ last_error.exception }}
-                    {% else %}
-                        {% for key, val in last_error %}
-                            {% if val is not iterable %}
-                                <div><strong>{{ key }}:</strong> {{ val }}</div>
-                            {% endif %}
-                        {% endfor %}
-                    {% endif %}
-                {% endif %}
-
                 <div id="actions">
-                    <h3>{{ __('Action(s)', 'grafana') }}</h3>
+                    <h3 class="mt-4">{{ __('Actions', 'grafana') }}</h3>
                     <div class="btn-group-vertical">
                         <a href="{{ dashboards_url }}" class="btn btn-outline-secondary">
                             <i class="ti ti-chart-infographic"></i>
@@ -463,8 +458,8 @@
                 </div>
 
             {% else %}
-                <p class="text-muted">
-                    {{ __('Save a valid Grafana URL and credentials in the Connection tab first — diagnostics and actions become available once the connection works.', 'grafana') }}
+                <p class="text-muted mt-4">
+                    {{ __('Save the Grafana URL and credentials in the Connection tab first — the actions become available once they are set.', 'grafana') }}
                 </p>
             {% endif %}
         </div>

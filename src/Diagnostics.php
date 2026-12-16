@@ -31,6 +31,7 @@
 namespace GlpiPlugin\Grafana;
 
 use CronTask;
+use Glpi\Application\View\TemplateRenderer;
 
 /**
  * Server-side checks behind the config page's Diagnostics tab: confirms
@@ -58,6 +59,47 @@ final class Diagnostics
      * Header the generated GLPI-side nginx config sets (templates/setup/nginx).
      */
     public const PROXY_HEADER = 'X-WEBAUTH-USER';
+
+    /**
+     * @return array<string, string> group => translated title, in display order
+     */
+    public static function getGroupLabels(): array
+    {
+        return [
+            self::GROUP_GLPI     => __('GLPI side', 'grafana'),
+            self::GROUP_ACCOUNT  => __('Grafana account', 'grafana'),
+            self::GROUP_SETTINGS => __('Grafana settings (grafana.ini)', 'grafana'),
+        ];
+    }
+
+    /**
+     * @return array<string, string> status => translated label
+     */
+    public static function getStatusLabels(): array
+    {
+        return [
+            self::OK      => __('OK', 'grafana'),
+            self::INFO    => __('Information', 'grafana'),
+            self::WARNING => __('Warning', 'grafana'),
+            self::ERROR   => __('Error', 'grafana'),
+            self::SKIPPED => __('Skipped', 'grafana'),
+        ];
+    }
+
+    /**
+     * The HTML fragment the Diagnostics tab shows (ajax/diagnostics.php).
+     *
+     * @param list<array{id: string, group: string, label: string, status: string, detail: ?string}> $results
+     */
+    public static function render(array $results, ?string $checkedAt = null): string
+    {
+        return TemplateRenderer::getInstance()->render('@grafana/diagnostics/results.html.twig', [
+            'results'       => $results,
+            'groups'        => self::getGroupLabels(),
+            'status_labels' => self::getStatusLabels(),
+            'checked_at'    => $checkedAt ?? date('Y-m-d H:i:s'),
+        ]);
+    }
 
     /**
      * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
