@@ -109,18 +109,21 @@ $(function() {
    });
 
    // Generic copy-to-clipboard button: any element with this class copies
-   // the value of the input named by its data-copy-target into the
-   // clipboard (used by both the JWKS URL and the proxy shared secret
-   // fields — adding a third read-only+copy field needs no JS changes).
+   // the element named by its data-copy-target into the clipboard — an
+   // input's value (JWKS URL, proxy shared secret) or any other element's
+   // visible text (the setup guide's generated config blocks).
    $(document).on('click', '.grafana-copy-clipboard', function() {
-      var button = this;
-      var input  = document.getElementById(button.dataset.copyTarget);
-      var text   = button.querySelector('.grafana-copy-text');
-      var icon   = button.querySelector('.grafana-copy-icon');
+      var button  = this;
+      var input   = document.getElementById(button.dataset.copyTarget);
+      var isInput = input.tagName === 'INPUT' || input.tagName === 'TEXTAREA';
+      var text    = button.querySelector('.grafana-copy-text');
+      var icon    = button.querySelector('.grafana-copy-icon');
 
-      navigator.clipboard.writeText(input.value)
+      navigator.clipboard.writeText(isInput ? input.value : input.innerText)
          .then(() => {
-            input.select();
+            if (isInput) {
+               input.select();
+            }
 
             var copied_text = document.getElementById("translated_copied").value;
             var copy_text   = document.getElementById("translated_copy").value;
@@ -133,7 +136,9 @@ $(function() {
                text.innerText = copy_text;
                icon.className = "ti ti-clipboard";
                button.classList.remove("btn-success");
-               input.blur();
+               if (isInput) {
+                  input.blur();
+               }
             }, 4000);
 
          })
@@ -144,5 +149,57 @@ $(function() {
          });
    });
 
+   // Setup guide tab (templates/setup/guide.html.twig): every variant is
+   // rendered server-side, this only shows the one matching the selectors
+   // and fills the <grafana-upstream>/<php-fpm> placeholders from inputs
+   // that are never submitted. Values only reach the page as textContent.
+   var SETUP_INPUT_PATTERNS = {
+      'grafana-upstream': /^https?:\/\/(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::(\d{1,5}))?$/i,
+      'php-fpm': /^(?:unix:\/[A-Za-z0-9._\/@-]+|(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):(\d{1,5}))$/
+   };
 
+   function grafanaSetupIsValid(key, value) {
+      var match = SETUP_INPUT_PATTERNS[key].exec(value);
+      if (!match || value.indexOf('..') !== -1) {
+         return false;
+      }
+      var port = match[1];
+      return port === undefined || (Number(port) >= 1 && Number(port) <= 65535);
+   }
+
+   function grafanaSetupRefresh() {
+      var guide = document.querySelector('.grafana-setup-guide');
+      if (!guide) {
+         return;
+      }
+      var state = {};
+      guide.querySelectorAll('[data-setup-toggle]').forEach(function(select) {
+         state[select.dataset.setupToggle] = select.value;
+      });
+      guide.querySelectorAll('[data-setup-show]').forEach(function(element) {
+         var visible = element.dataset.setupShow.split(/\s+/).every(function(condition) {
+            var parts = condition.split(':');
+            return state[parts[0]] === parts[1];
+         });
+         element.classList.toggle('d-none', !visible);
+      });
+   }
+
+   function grafanaSetupFill(input) {
+      var key   = input.dataset.setupInputSource;
+      var value = input.value.trim().replace(/\/+$/, '');
+      var valid = value !== '' && grafanaSetupIsValid(key, value);
+
+      input.classList.toggle('is-invalid', value !== '' && !valid);
+      document.querySelectorAll('[data-setup-input="' + key + '"]').forEach(function(placeholder) {
+         placeholder.textContent = valid ? value : '<' + key + '>';
+         placeholder.classList.toggle('grafana-setup-ph-filled', valid);
+      });
+   }
+
+   $(document).on('change', '[data-setup-toggle]', grafanaSetupRefresh);
+   $(document).on('input', '[data-setup-input-source]', function() {
+      grafanaSetupFill(this);
+   });
+   grafanaSetupRefresh();
 });

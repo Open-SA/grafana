@@ -201,6 +201,38 @@ final class SetupGuideTest extends TestCase
         $this->assertStringContainsString('allowed_origins = https://glpi.example.com', $proxy);
     }
 
+    public function testGuideRendersEveryVariant(): void
+    {
+        $html = TemplateRenderer::getInstance()->render('@grafana/setup/guide.html.twig', [
+            'setup'         => self::context(),
+            'crontasks_url' => '/front/crontask.php',
+            'log_dir'       => '/var/lib/glpi/_log',
+        ]);
+
+        foreach (
+            [
+                'grafana_setup_nginx_map', 'grafana_setup_nginx_auth', 'grafana_setup_nginx_upstream',
+                'grafana_setup_nginx_glpi', 'grafana_setup_ini_proxy', 'grafana_setup_nginx_grafana',
+                'grafana_setup_apache_grafana', 'grafana_setup_ini_jwt', 'grafana_setup_jwks_curl',
+            ] as $id
+        ) {
+            $this->assertStringContainsString('id="' . $id . '"', $html);
+        }
+        foreach (['mode:proxy', 'mode:jwt', 'glpi_ws:nginx', 'glpi_ws:apache', 'grafana_ws:apache'] as $condition) {
+            $this->assertStringContainsString('data-setup-show="' . $condition . '"', $html);
+        }
+        $this->assertStringContainsString('data-setup-input="grafana-upstream"', $html);
+        $this->assertStringContainsString('data-setup-input="php-fpm"', $html);
+        // per_user requirements only show up in per_user mode.
+        $this->assertStringContainsString('/front/crontask.php', $html);
+        $legacy = TemplateRenderer::getInstance()->render('@grafana/setup/guide.html.twig', [
+            'setup'         => self::context(['auth_mode' => 'legacy']),
+            'crontasks_url' => '/front/crontask.php',
+            'log_dir'       => '/var/lib/glpi/_log',
+        ]);
+        $this->assertStringNotContainsString('/front/crontask.php', $legacy);
+    }
+
     public function testConfigValuesAreHtmlEscaped(): void
     {
         $html = TemplateRenderer::getInstance()->render(
