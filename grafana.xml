@@ -97,9 +97,9 @@ Simplifica la gestión y el análisis de datos, lo que lo convierte en una herra
       </es>
    </tags>
    <screenshots>
-      <screenshot>https://raw.githubusercontent.com/Open-SA/grafana/main/docs/screenshots/configPageEn.png</screenshot>
-      <screenshot>https://raw.githubusercontent.com/Open-SA/grafana/main/docs/screenshots/permissionsPageEn.png</screenshot>
-      <screenshot>https://raw.githubusercontent.com/Open-SA/grafana/main/docs/screenshots/sessionVarsEn.png</screenshot>
+      <screenshot>https://raw.githubusercontent.com/Open-SA/grafana/main/docs/screenshots/connectionTabEn.png</screenshot>
+      <screenshot>https://raw.githubusercontent.com/Open-SA/grafana/main/docs/screenshots/dashPermsEn.png</screenshot>
+      <screenshot>https://raw.githubusercontent.com/Open-SA/grafana/main/docs/screenshots/checksTabEn.png</screenshot>
       <screenshot>https://raw.githubusercontent.com/Open-SA/grafana/main/screenshot.png</screenshot>
    </screenshots>
 </root>
