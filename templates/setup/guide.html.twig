@@ -29,7 +29,7 @@
 
 <div class="grafana-setup-guide">
     <p class="text-muted">
-        {{ __('Step-by-step setup with config blocks generated from this plugin\'s configuration. Values GLPI cannot know are shown as placeholders: fill them in below (they are not saved), or edit them after pasting. Values missing from the plugin configuration are shown in red — fix them in the other tabs and reload.', 'grafana') }}
+        {{ __('Step-by-step setup with config blocks generated from this plugin\'s configuration. Values GLPI cannot know are shown as placeholders: fill them in below (kept in this browser only, never sent to GLPI), or edit them after pasting. Values missing from the plugin configuration are shown in red — fix them in the other tabs and reload.', 'grafana') }}
     </p>
 
     <div class="row g-3 mb-4">
@@ -58,13 +58,20 @@
             <label class="form-label" for="grafana_setup_upstream">{{ __('How GLPI\'s web server reaches Grafana', 'grafana') }}</label>
             <input type="text" class="form-control" id="grafana_setup_upstream"
                    data-setup-input-source="grafana-upstream" placeholder="http://127.0.0.1:3000" autocomplete="off">
-            <small class="text-muted">{{ __('scheme://host[:port] — not necessarily the public Grafana URL. Not saved.', 'grafana') }}</small>
+            <small class="text-muted">{{ __('scheme://host[:port] — not necessarily the public Grafana URL.', 'grafana') }}</small>
         </div>
         <div class="col-md-6" data-setup-show="mode:proxy glpi_ws:nginx">
             <label class="form-label" for="grafana_setup_php_fpm">{{ __('PHP-FPM used by GLPI', 'grafana') }}</label>
             <input type="text" class="form-control" id="grafana_setup_php_fpm"
                    data-setup-input-source="php-fpm" placeholder="unix:/run/php/php8.2-fpm.sock" autocomplete="off">
-            <small class="text-muted">{{ __('unix:/path/to/socket or host:port, as in your GLPI fastcgi_pass. Not saved.', 'grafana') }}</small>
+            <small class="text-muted">{{ __('unix:/path/to/socket or host:port, as in your GLPI fastcgi_pass.', 'grafana') }}</small>
+        </div>
+        <div class="col-12 d-flex align-items-center gap-2" data-setup-show="mode:proxy">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="grafana_setup_forget">
+                <i class="ti ti-eraser"></i>
+                <span>{{ __('Forget these values', 'grafana') }}</span>
+            </button>
+            <small class="text-muted">{{ __('The web servers and addresses above are remembered in this browser only, never sent to GLPI.', 'grafana') }}</small>
         </div>
     </div>
 

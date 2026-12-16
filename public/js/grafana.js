@@ -197,9 +197,115 @@ $(function() {
       });
    }
 
-   $(document).on('change', '[data-setup-toggle]', grafanaSetupRefresh);
+   // Config page tabs: reopen the active tab after the reload that follows
+   // every save (Html::back() redirects to the referer, which never carries
+   // the #fragment), and let a "#<tab>" link (e.g. config.php#setup) open
+   // a given tab. Tab names are the pane ids without "grafana-tab-".
+   var TAB_STORAGE_KEY = 'grafana_config_active_tab';
+   var configTabs      = document.getElementById('grafana-config-tabs');
+   var configPage      = configTabs ? configTabs.closest('.grafana_config') : null;
+
+   function grafanaSessionGet(key) {
+      try { return sessionStorage.getItem(key); } catch (e) { return null; }
+   }
+
+   function grafanaSessionSet(key, value) {
+      try {
+         if (value === null) {
+            sessionStorage.removeItem(key);
+         } else {
+            sessionStorage.setItem(key, value);
+         }
+      } catch (e) {}
+   }
+
+   if (configPage) {
+      var tabToOpen = window.location.hash.replace(/^#/, '') || grafanaSessionGet(TAB_STORAGE_KEY);
+      grafanaSessionSet(TAB_STORAGE_KEY, null);
+      if (tabToOpen && /^[a-z]+$/.test(tabToOpen)) {
+         var tabButton = configTabs.querySelector('[data-bs-target="#grafana-tab-' + tabToOpen + '"]');
+         if (tabButton) {
+            bootstrap.Tab.getOrCreateInstance(tabButton).show();
+         }
+      }
+
+      // A non-id hash: "#grafana-tab-setup" would make the browser scroll to it.
+      configTabs.addEventListener('shown.bs.tab', function(event) {
+         history.replaceState(null, '', '#' + event.target.dataset.bsTarget.replace('#grafana-tab-', ''));
+      });
+
+      // Bubbles up after the form's own inline onsubmit, so a cancelled
+      // confirm() (rotate keys/secret) is already defaultPrevented here.
+      configPage.addEventListener('submit', function(event) {
+         var active = configTabs.querySelector('.nav-link.active');
+         if (!event.defaultPrevented && active) {
+            grafanaSessionSet(TAB_STORAGE_KEY, active.dataset.bsTarget.replace('#grafana-tab-', ''));
+         }
+      });
+   }
+
+   // The guide's web server selectors and address inputs are remembered in
+   // this browser (localStorage), never sent to GLPI. The "with/without
+   // proxy" selector is deliberately left out: it defaults to what the
+   // plugin config currently uses, and a remembered value could show the
+   // guide for the mode the instance is no longer in.
+   var SETUP_STORAGE_KEY = 'grafana_setup_guide';
+
+   function grafanaSetupFields() {
+      return document.querySelectorAll(
+         '.grafana-setup-guide [data-setup-toggle]:not([data-setup-toggle="mode"]), .grafana-setup-guide [data-setup-input-source]'
+      );
+   }
+
+   function grafanaSetupFieldKey(field) {
+      return field.dataset.setupToggle || field.dataset.setupInputSource;
+   }
+
+   function grafanaSetupSave() {
+      var values = {};
+      grafanaSetupFields().forEach(function(field) {
+         values[grafanaSetupFieldKey(field)] = field.value;
+      });
+      try { localStorage.setItem(SETUP_STORAGE_KEY, JSON.stringify(values)); } catch (e) {}
+   }
+
+   function grafanaSetupRestore() {
+      var values = {};
+      try { values = JSON.parse(localStorage.getItem(SETUP_STORAGE_KEY)) || {}; } catch (e) {}
+
+      grafanaSetupFields().forEach(function(field) {
+         var value = values[grafanaSetupFieldKey(field)];
+         if (typeof value !== 'string') {
+            return;
+         }
+         // A select only takes a value it actually offers.
+         if (field.tagName === 'SELECT' && !field.querySelector('option[value="' + CSS.escape(value) + '"]')) {
+            return;
+         }
+         field.value = value;
+      });
+   }
+
+   $(document).on('change', '[data-setup-toggle]', function() {
+      grafanaSetupRefresh();
+      grafanaSetupSave();
+   });
    $(document).on('input', '[data-setup-input-source]', function() {
       grafanaSetupFill(this);
+      grafanaSetupSave();
    });
-   grafanaSetupRefresh();
+   $(document).on('click', '#grafana_setup_forget', function() {
+      try { localStorage.removeItem(SETUP_STORAGE_KEY); } catch (e) {}
+      grafanaSetupFields().forEach(function(field) {
+         field.value = field.tagName === 'SELECT' ? field.options[0].value : '';
+      });
+      document.querySelectorAll('[data-setup-input-source]').forEach(grafanaSetupFill);
+      grafanaSetupRefresh();
+   });
+
+   if (document.querySelector('.grafana-setup-guide')) {
+      grafanaSetupRestore();
+      document.querySelectorAll('[data-setup-input-source]').forEach(grafanaSetupFill);
+      grafanaSetupRefresh();
+   }
 });

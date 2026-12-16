@@ -131,7 +131,7 @@ Html::header(
     __('Grafana dashboard permissions', 'grafana'),
     $_SERVER['PHP_SELF'],
     'config',
-    'config',
+    Config::class,
     'grafana_rights',
 );
 
