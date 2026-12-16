@@ -81,6 +81,20 @@ echo "PHP-CS-Fixer passed correctly! :)"
 echo "\n==================================================\n"
 fi
 
+# Cabecera de licencia (convención de Teclib) en PHP, Twig, JS y CSS: corre aunque no haya
+# PHP staged, porque también revisa templates y assets.
+echo "Running the licence headers check...\n"
+
+./vendor/bin/licence-headers-check
+
+if [ "$?" -ne 0 ]; then
+    echo "\nSome files lack the licence header (or have an outdated one)."
+    echo "Run './vendor/bin/licence-headers-check --fix' to add it, then try committing again.\n"
+    exit 1
+fi
+echo "Licence headers are valid! :)"
+echo "\n==================================================\n"
+
 # Solo los tests unitarios (segundos). Los funcionales tardan minutos y corren en el
 # pre-push.
 echo "Running PHPUnit unit tests...\n"

@@ -33,11 +33,9 @@ use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\PluginLog;
 use GlpiPlugin\Grafana\UserMapping;
 
-include('../../../inc/includes.php');
-
 /**
  * Identity-validation endpoint for the reverse-proxy mode (README).
- * Called by nginx's auth_request (or Apache's mod_auth_request) as an
+ * Called by nginx's auth_request (Apache has no equivalent, see README) as an
  * internal subrequest — never reachable directly by the browser, since the
  * firewall registration (plugin_grafana_boot()) only disables GLPI's own
  * auth enforcement for this path, it doesn't make the path itself public.

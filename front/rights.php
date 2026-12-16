@@ -34,11 +34,6 @@ use GlpiPlugin\Grafana\APIClient;
 use GlpiPlugin\Grafana\PermissionSync;
 use Glpi\Application\View\TemplateRenderer;
 
-include('../../../inc/includes.php');
-
-/** @var array $CFG_GLPI */
-global $CFG_GLPI;
-
 Session::checkRight('config', UPDATE);
 
 if (!empty($_POST['add_grant'])) {
@@ -171,8 +166,8 @@ TemplateRenderer::getInstance()->display('@grafana/rights.html.twig', [
     'actor_types'              => DashboardRight::getActorTypes(),
     'default_tab_actors'       => DashboardRight::getDefaultTabActors(),
     'default_dashboard_actors' => $defaultDashboardActors,
-    'form_url'                 => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/rights.php',
-    'ajax_url'                 => $CFG_GLPI['root_doc'] . '/plugins/grafana/ajax/rights.php',
+    'form_url'                 => Html::getPrefixedUrl('/plugins/grafana/front/rights.php'),
+    'ajax_url'                 => Html::getPrefixedUrl('/plugins/grafana/ajax/rights.php'),
     'config_url'               => $configUrl,
 ]);
 

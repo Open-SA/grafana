@@ -40,37 +40,50 @@ This plugin is a modified version of the [GLPI metabase plugin](https://github.c
 
 The plugin has its own configuration page (**Setup > Grafana**, or the gear icon in Setup > Plugins), split into tabs. Its **Setup guide** tab walks through the whole setup and generates every config block described in this README (`grafana.ini`, nginx, the Grafana-side web server) filled in with your instance's own values — the examples below are the reference behind it.
 
-On the plugin's configuration page, you will need to provide the following information:
+![Connection tab](./docs/screenshots/connectionTabEn.png "Connection tab of the plugin config page")
 
-![Plugin config page](./docs/screenshots/configPageEn.png "Plugin config page")
+The tabs:
 
-<ol>
-  <li><b>Grafana URL:</b> The URL of the Grafana server you want to connect to.</li>
-  <li>& 3. <b>Grafana Credentials:</b> The <b>username</b> and <b>password</b> of a Grafana user. The plugin will use this account to connect to the API, retrieve the list of dashboards, and authenticate users to view them inside GLPI. You can control which dashboards are available by limiting this user's access within Grafana.</li>
-  <li value="4"><b>JWKS URL:</b> This URL is required later when you configure authentication in Grafana.</li>
-  <li><b>Use Light Theme:</b> Check this box to make the plugin use Grafana's light theme instead of the default dark theme.</li>
-  <li><b>Token lifetime:</b> Duration in minutes of the JWT token used to authenticate with Grafana. Default and minimum are both 3 minutes — raise it if the resulting iframe refresh (see below) becomes noticeable; the plugin refreshes the token automatically 2 minutes before it expires. Shorter lifetimes reduce the exposure window if a token is intercepted from a URL or log. Only applies without the reverse proxy (see below); proxy mode authenticates per request instead and ignores this setting.</li>
-</ol>
+- **Connection**
+  - **Grafana URL**: Grafana's base URL (including its sub-path, if it is served from one), used by the plugin's server-to-server API calls.
+  - **Dedicated Grafana user** and **Dedicated Grafana user password**: the Grafana account the plugin uses to call the API and list the dashboards. In `legacy` mode it is also the account every GLPI user is shown dashboards as — see [Security model](#security-model).
+  - **Authentication mode**: see [Auth mode](#auth-mode-legacy-vs-per-user).
+- **Reverse proxy**: the opt-in mode that removes the token from the dashboard URL — see [Reverse proxy mode](#reverse-proxy-mode-removing-the-token-from-the-url).
+- **JWT / no-proxy mode** (only used without the reverse proxy)
+  - **JWT token lifetime (minutes)**: lifetime of the token that authenticates each dashboard in Grafana. Default and minimum are both 3 minutes — raise it if the resulting iframe refresh becomes noticeable; the plugin refreshes the token automatically 2 minutes before it expires. Shorter lifetimes reduce the exposure window if a token is intercepted from a URL or log.
+  - **JWKS url**: where Grafana fetches the keys to verify those tokens — the `jwk_set_url` of the next section.
+- **Appearance**: **Grafana light mode theme** shows dashboards with Grafana's light theme instead of the dark one.
+- **Context variables**: see [Session variables](#session-variables).
+- **Setup guide**: the step-by-step setup, with every config block generated from your values.
+- **Diagnostics and actions**: see [Diagnostics](#diagnostics) and [Key rotation](#key-rotation).
+
+The **Manage dashboard permissions** button at the top of the page opens the [permissions page](#permissions-configuration).
 
 ### Grafana server configuration
 
-You'll need to modify the following parameters in your grafana.ini file.
-
-![allowEmbedding](./docs/screenshots/allowEmbedding.png "Allow embedding")
-![grafana.ini](./docs/screenshots/grafanaConfig.png "grafana.ini")
-
-Most parameters are self-explanatory, but here are a few key points:
-- Note that the **allow_embedding** option is not in the same configuration block as the other options.
-5. **Login URL:** Use the **JWKS URL** provided by the Grafana plugin in the previous section (point 4).
-6. **expect_claims:** Do **not** pin `"sub"` to the plugin's username as the screenshot above shows — that only works in `legacy` auth mode. In `per_user` mode (see [Auth mode](#auth-mode-legacy-vs-per-user)) every GLPI user gets its own `sub`, so a fixed one rejects everyone except the shared account. Use the issuer and audience instead (see below).
-
-**JWT claims:** The plugin issues tokens with `iss` = `glpi_plugin`, an `aud` (audience) claim set to your Grafana URL, a `sub` with the Grafana username, and a `jti` (JWT ID) claim with a unique random value per token. Grafana ignores `iss`/`aud` unless you explicitly enforce them; to do so, set this in your `[auth.jwt]` section in `grafana.ini`:
+Without the reverse proxy, Grafana authenticates each dashboard with a signed token in the iframe URL. Set this in your `grafana.ini` and restart Grafana (the **Setup guide** tab generates this same block with your URLs filled in; for the reverse proxy, see [its own section](#reverse-proxy-mode-removing-the-token-from-the-url)):
 
 ```ini
+[security]
+allow_embedding = true
+
+[auth.jwt]
+enabled = true
+enable_login_token = true
+header_name = X-JWT-Assertion
+username_claim = sub
+url_login = true
+jwk_set_url = https://your-glpi-url/plugins/grafana/front/jwks.php
+# Rejects tokens not issued by this plugin for this Grafana. No sub claim
+# here on purpose: in per-user mode it changes with every GLPI user.
 expect_claims = {"iss": "glpi_plugin", "aud": "https://your-grafana-url"}
 ```
 
-The `jti` claim is currently unused by Grafana and is included for forward compatibility.
+- `allow_embedding` goes in `[security]`, not in `[auth.jwt]`: without it, browsers refuse to show Grafana inside GLPI's iframe.
+- `jwk_set_url` is the **JWKS url** shown in the **JWT / no-proxy mode** tab.
+- `enable_login_token` makes Grafana keep the session the token opened, so the dashboard's panels can load.
+
+**JWT claims:** The plugin issues tokens with `iss` = `glpi_plugin`, an `aud` (audience) claim set to your Grafana URL, a `sub` with the Grafana username, and a `jti` (JWT ID) claim with a unique random value per token. Grafana ignores `iss`/`aud` unless `expect_claims` enforces them, as above. Do **not** pin `"sub"` there: that only works in `legacy` auth mode — in `per_user` mode (see [Auth mode](#auth-mode-legacy-vs-per-user)) every GLPI user gets its own `sub`, so a fixed one rejects everyone except one account. The `jti` claim is currently unused by Grafana and is included for forward compatibility.
 
 **Recommendation — strip auth_token from logs:** The JWT is passed as a URL parameter (`?auth_token=…`), so it may appear in your Grafana reverse proxy's access logs. To prevent this, configure your proxy to redact or omit that parameter from logs. Example for nginx:
 
@@ -98,9 +111,9 @@ For Apache, use a `CustomLog` directive with a format string that logs `%U` (URI
 
 The plugin can forward GLPI session data to Grafana dashboards as URL variables (`var-*`). This allows Grafana to filter or personalize dashboards based on the logged-in user's context.
 
-On the configuration page, enable the variables you want to forward:
+In the **Context variables** tab of the configuration page, enable the variables you want to forward:
 
-![Session variables config](./docs/screenshots/sessionVarsEn.png "Session variables configuration")
+![Context variables tab](./docs/screenshots/contextVarsEn.png "Context variables tab")
 
 Available variables:
 
@@ -124,12 +137,11 @@ To use them in Grafana, create dashboard variables with the same names (without 
 
 ### Permissions configuration
 
-Once everything is configured, click the **Permissions** button on the plugin configuration page to open the permissions management page.
+Once everything is configured, click the **Manage dashboard permissions** button at the top of the plugin configuration page to open the permissions management page.
 
 From there you can assign dashboard access individually to users, groups, profiles, or entities. Each entry lets you select which specific dashboards are visible.
 
-![Permissions page](./docs/screenshots/permissionsPageEn.png "Permissions management page")
-![Permissions entry](./docs/screenshots/permissionsEntryEn.png "Adding a permissions entry")
+![Dashboard permissions page](./docs/screenshots/dashPermsEn.png "Dashboard permissions page")
 
 ### Key rotation
 
@@ -139,15 +151,16 @@ Rotation does **not** necessarily end sessions already established in Grafana: i
 
 ### Security model
 
-> **Important:** The per-dashboard grants described above are a **display filter inside GLPI only**. The real security boundary in Grafana is the permission set of the dedicated Grafana user configured in the plugin. See [Auth mode](#auth-mode-legacy-vs-per-user) below for an alternative where Grafana itself enforces per-user permissions.
->
-> Any GLPI user who holds at least one dashboard grant will authenticate to Grafana as that shared dedicated user. From Grafana's perspective, all of them are the same user, and they can potentially access any dashboard, folder, or data source that dedicated user can reach — not just the ones granted in GLPI.
->
-> To reduce the exposure surface, configure the dedicated Grafana user with the minimum permissions it needs: grant it access only to the folders and dashboards you intend to show inside GLPI, and nothing else.
+What the dashboard grants above actually protect depends on the **Authentication mode** (Connection tab — details in [Auth mode](#auth-mode-legacy-vs-per-user) below). The top of the config page shows this same summary, with the saved mode marked.
+
+- **Legacy (single shared Grafana account):** the grants are a **display filter inside GLPI only**. Every GLPI user who holds at least one dashboard grant authenticates to Grafana as the shared dedicated user, so from Grafana's perspective they are all the same user and can potentially reach any dashboard, folder or data source that user can — not just the ones granted in GLPI. Configure that user with the minimum permissions it needs: access only to the folders and dashboards you intend to show inside GLPI, and nothing else.
+- **One Grafana account per GLPI user:** each GLPI user gets their own Grafana account and the plugin mirrors its grants onto that account's Grafana permissions, so Grafana itself enforces them. Grant changes are pushed right away; group, profile and entity membership changes reach Grafana with the next run of the permission sync automatic action. Here the dedicated user must be a **Grafana Server Admin**, which makes its credentials, saved in GLPI, the sensitive part: keep access to them restricted.
+
+In both modes, without the [reverse proxy](#reverse-proxy-mode-removing-the-token-from-the-url) each dashboard's URL carries a short-lived token; the reverse proxy removes it.
 
 ### Auth mode: legacy vs. per-user
 
-On the config page, **Auth mode** controls how GLPI users authenticate to Grafana:
+In the **Connection** tab of the config page, **Authentication mode** controls how GLPI users authenticate to Grafana:
 
 | Mode | Behaviour |
 |---|---|
@@ -157,7 +170,7 @@ On the config page, **Auth mode** controls how GLPI users authenticate to Grafan
 **Defaults:** a brand new install (no prior configuration of this plugin at all) starts with `per_user` + the reverse proxy enabled already turned on. An existing install being upgraded to a version that includes this feature keeps behaving exactly as it did before (`legacy`, proxy off) — nothing changes automatically, since the proxy needs infrastructure configured first (below), and this distinction is made once, at install/upgrade time, not re-evaluated later.
 
 **Requirements for `per_user` mode:**
-- The Grafana credential configured in the plugin (point 2 above) must have **Grafana Server Admin** rights (not just an org Admin role) — the plugin uses the `admin/users` API to create accounts on demand, which only a Server Admin can call.
+- The **Dedicated Grafana user** (Connection tab) must have **Grafana Server Admin** rights (not just an org Admin role) — the plugin uses the `admin/users` API to create accounts on demand, which only a Server Admin can call.
 - A GLPI cron task, **Sync Grafana dashboard permissions**, runs periodically (Setup > Automatic actions) to pick up Group/Profile/Entity membership changes (a user added to a group, a profile granted in a new entity, etc.) and push the resulting permission changes to Grafana. This is asynchronous — a membership change in GLPI can take up to one cron cycle to be reflected in Grafana's own permissions.
 - Switching the toggle from `legacy` to `per_user` and saving triggers an immediate one-time migration: every dashboard with at least one grant gets its permissions resynced on the spot (no need to wait for the cron), based on GLPI's grants at that moment.
 
@@ -167,13 +180,15 @@ Switching `per_user` to `legacy` does **not** delete the per-user Grafana accoun
 
 By default — in both `legacy` and `per_user` modes — the dashboard iframe's `src` includes the JWT as a URL query parameter (`?auth_token=…`). This is necessary for Grafana's `auth.jwt` method, but it means the token can end up in browser history, referrer headers, or (if you didn't follow the log-redaction recommendation above) access logs.
 
-The **Route dashboards through a reverse proxy** checkbox removes the token from the URL entirely, by having your own nginx/Apache in front of Grafana assert the user's identity directly from the GLPI session cookie, instead of from a token in the URL. This requires extra infrastructure configuration (below) and is opt-in — existing installs keep working exactly as before until you enable it.
+The **Route dashboards through a reverse proxy** checkbox (Reverse proxy tab) removes the token from the URL entirely, by having your own nginx/Apache in front of Grafana assert the user's identity directly from the GLPI session cookie, instead of from a token in the URL. This requires extra infrastructure configuration (below) and is opt-in — existing installs keep working exactly as before until you enable it.
 
 > **Note:** The proxy only changes how identity reaches Grafana (via a trusted header instead of a token in the URL) — it works independently of the auth mode. In `legacy` mode, every user is still the same shared Grafana account underneath; in `per_user` mode, each GLPI user is its own Grafana account. You can combine the proxy with either auth mode.
 
 > **Tip:** the **Setup guide** tab of the plugin's config page (`https://your-glpi-url/plugins/grafana/front/config.php#setup`) generates every block below with your own values (proxy secret, embed path, GLPI origin…) — prefer it over adapting these examples by hand.
 
 **How it works:** nginx uses a subrequest (`auth_request`) to GLPI's `front/auth_check.php` on every dashboard request. That endpoint reads the GLPI session cookie and returns `200` with an `X-Grafana-User` header (the Grafana username to authenticate as) if the GLPI user is logged in and covered by at least one dashboard grant, or `401`/`403` otherwise. Your proxy then forwards that header to Grafana, which is configured to trust it (`auth.proxy`) instead of expecting a JWT.
+
+![Reverse proxy tab](./docs/screenshots/proxyTabEn.png "Reverse proxy tab")
 
 **Setup steps:**
 
@@ -432,7 +447,7 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
    </VirtualHost>
    ```
 
-5. Enable the **Route dashboards through a reverse proxy** checkbox on the config page and save.
+5. Enable the **Route dashboards through a reverse proxy** checkbox in the **Reverse proxy** tab and save.
 6. Open the **Diagnostics and actions** tab and check that it reports no errors (see [Diagnostics](#diagnostics) below).
 
 ### Diagnostics
@@ -440,6 +455,8 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
 The **Diagnostics and actions** tab of the config page checks the **saved** configuration — on the GLPI side, through Grafana's API, and from your own browser — and changes nothing. The checks run when the tab is opened (and with its **Run the checks** button), not on every load of the config page, since they call Grafana.
 
 Every row is green (OK), yellow (warning) or red (error), with what was found and, where useful, a 💡 hint on what to check. A check the configured mode doesn't use is marked *Not applicable*, and one that couldn't run because an earlier one failed is marked *Skipped* — both say why. With the reverse proxy disabled, its checks are hidden, unless they find a problem.
+
+![Diagnostics tab](./docs/screenshots/checksTabEn.png "Diagnostics and actions tab")
 
 | Group | What it checks |
 |---|---|
@@ -455,7 +472,7 @@ Not covered: whether **Grafana's server** can reach the JWKS URL (see *JWKS trou
 
 ## Español
 
-Este plugin es una versión modificada del [plugin de Metabase para GLPI](https://github.com/pluginsGLPI/metabase) que permite incrustar paneles de Grafana directamente en GLPI.
+Este plugin es una versión modificada del [plugin de Metabase para GLPI](https://github.com/pluginsGLPI/metabase) que permite incrustar tableros de Grafana directamente en GLPI.
 
 ## Requisitos
 
@@ -471,11 +488,11 @@ Este plugin es una versión modificada del [plugin de Metabase para GLPI](https:
 
 ## Funcionalidades
 
-- Incrustar paneles de Grafana directamente dentro de GLPI
-- Permisos granulares: asignar acceso a paneles por usuario, grupo, perfil o entidad
+- Incrustar tableros de Grafana directamente dentro de GLPI
+- Permisos granulares: asignar acceso a tableros por usuario, grupo, perfil o entidad
 - Enviar datos de sesión de GLPI a Grafana como variables de URL (usuario, entidad, perfil, grupos, idioma)
-- Establecer un panel por defecto por perfil o usuario
-- Vista de árbol de paneles con soporte de carpetas
+- Establecer un tablero por defecto por perfil o usuario
+- Vista de árbol de tableros con soporte de carpetas
 - Guía de configuración que genera los bloques de `grafana.ini` y del servidor web con los valores de tu instancia
 - Pestaña de diagnóstico que chequea el lado de GLPI, la configuración de Grafana y la cadena del reverse proxy, con pistas de qué corregir
 
@@ -485,37 +502,50 @@ Este plugin es una versión modificada del [plugin de Metabase para GLPI](https:
 
 El plugin tiene su propia página de configuración (**Configuración > Grafana**, o el ícono de engranaje en Configuración > Plugins), organizada en pestañas. Su pestaña **Guía de configuración** recorre toda la puesta en marcha y genera cada bloque de configuración descrito en este README (`grafana.ini`, nginx, el servidor web del lado de Grafana) ya completado con los valores de tu instancia — los ejemplos de abajo son la referencia detrás de esa guía.
 
-En la página de configuración del plugin dentro de GLPI, necesitarás proporcionar la siguiente información:
+![Pestaña Conexión](./docs/screenshots/connectionTabEs.png "Pestaña Conexión de la página de configuración del plugin")
 
-![Plugin config page](./docs/screenshots/configPage.png "Plugin config page")
+Las pestañas:
 
-<ol>
-  <li><b>URL de Grafana:</b> La URL del servidor de Grafana al que deseas conectarte.</li>
-  <li>& 3. <b>Credenciales de Grafana:</b> El <b>nombre de usuario</b> y la <b>contraseña</b> de un usuario de Grafana. El plugin utilizará esta cuenta para conectarse a la API, obtener la lista de paneles y autenticar a los usuarios para que puedan verlos dentro de GLPI. Se puede controlar qué paneles aparecen limitando los permisos de este usuario directamente en Grafana.</li>
-  <li value="4"><b>URL del JWKS:</b> Esta URL será necesaria más adelante cuando configures la autenticación en Grafana.</li>
-  <li><b>Usar Tema Claro:</b> Marcar esta casilla para que el plugin utilice el tema claro de Grafana en lugar del tema oscuro por defecto.</li>
-  <li><b>Duración del token:</b> Duración en minutos del token JWT utilizado para autenticarse con Grafana. El valor por defecto y el mínimo son ambos 3 minutos — aumentalo si el refresh del iframe que esto provoca (ver más abajo) se vuelve molesto; el plugin renueva el token automáticamente 2 minutos antes de que expire. Tiempos más cortos reducen la ventana de exposición si un token es interceptado desde una URL o un log. Solo aplica sin el reverse proxy (ver más abajo); el modo proxy autentica por request y ignora esta config.</li>
-</ol>
+- **Conexión**
+  - **URL de Grafana**: la URL base de Grafana (incluida su subruta, si se sirve desde una), usada por las llamadas de API servidor-a-servidor del plugin.
+  - **Usuario dedicado de Grafana** y **Contraseña del usuario dedicado de Grafana**: la cuenta de Grafana que usa el plugin para llamar a la API y listar los tableros. En modo `legacy` es además la cuenta con la que todos los usuarios de GLPI ven los tableros — ver [Modelo de seguridad](#modelo-de-seguridad).
+  - **Modo de autenticación**: ver [Modo de autenticación](#modo-de-autenticación-legacy-vs-por-usuario).
+- **Proxy inverso**: el modo opcional que saca el token de la URL del tablero — ver [Modo reverse proxy](#modo-reverse-proxy-sacar-el-token-de-la-url).
+- **JWT / modo sin proxy** (solo se usa sin el proxy inverso)
+  - **Duración del token JWT (minutos)**: duración del token que autentica cada tablero en Grafana. El valor por defecto y el mínimo son ambos 3 minutos — aumentarlo si el refresh del iframe que esto provoca se vuelve molesto; el plugin renueva el token automáticamente 2 minutos antes de que expire. Tiempos más cortos reducen la ventana de exposición si un token es interceptado desde una URL o un log.
+  - **URL JWKS**: de dónde Grafana obtiene las claves para verificar esos tokens — el `jwk_set_url` de la sección siguiente.
+- **Apariencia**: **Tema claro de Grafana** muestra los tableros con el tema claro de Grafana en lugar del oscuro.
+- **Variables de contexto**: ver [Variables de sesión](#variables-de-sesión).
+- **Guía de configuración**: la puesta en marcha paso a paso, con cada bloque de configuración generado con tus valores.
+- **Diagnóstico y acciones**: ver [Diagnóstico](#diagnóstico) y [Rotación de claves](#rotación-de-claves).
+
+El botón **Gestionar permisos de tableros**, arriba de todo en la página, abre la [página de permisos](#configuración-de-permisos).
 
 ### Configuración del servidor Grafana
 
-A continuación, se deben modificar los siguientes parámetros en tu archivo grafana.ini.
-
-![allowEmbedding](./docs/screenshots/allowEmbedding.png "Permitir incrustación")
-![grafana.ini](./docs/screenshots/grafanaConfig.png "grafana.ini")
-
-La mayoría de los parámetros son autoexplicativos, algunas notas:
-- Tener en cuenta que la opción **allow_embedding** no se encuentra en el mismo bloque de configuración que las demás.
-5. **url_login:** Utiliza la URL proporcionada por el plugin en la sección anterior (punto 4).
-6. **expect_claims:** **No** fijar `"sub"` al usuario del plugin como muestra la captura de arriba — eso solo funciona en modo `legacy`. En modo `per_user` (ver [Modo de autenticación](#modo-de-autenticación-legacy-vs-por-usuario)) cada usuario de GLPI tiene su propio `sub`, así que uno fijo rechaza a todos menos a la cuenta compartida. Usar el emisor y la audiencia en su lugar (ver abajo).
-
-**Claims JWT:** El plugin emite los tokens con `iss` = `glpi_plugin`, un claim `aud` (audience) con la URL de Grafana, un `sub` con el usuario de Grafana, y un claim `jti` (JWT ID) con un valor aleatorio único por token. Grafana ignora `iss`/`aud` a menos que se configuren explícitamente; para forzarlos, poner esto en la sección `[auth.jwt]` del `grafana.ini`:
+Sin el proxy inverso, Grafana autentica cada tablero con un token firmado en la URL del iframe. Poner esto en el `grafana.ini` y reiniciar Grafana (la pestaña **Guía de configuración** genera este mismo bloque con tus URLs ya completadas; para el proxy inverso, ver [su propia sección](#modo-reverse-proxy-sacar-el-token-de-la-url)):
 
 ```ini
+[security]
+allow_embedding = true
+
+[auth.jwt]
+enabled = true
+enable_login_token = true
+header_name = X-JWT-Assertion
+username_claim = sub
+url_login = true
+jwk_set_url = https://tu-url-de-glpi/plugins/grafana/front/jwks.php
+# Rechaza los tokens que no emitió este plugin para este Grafana. Sin claim
+# sub a propósito: en modo por usuario cambia con cada usuario de GLPI.
 expect_claims = {"iss": "glpi_plugin", "aud": "https://tu-url-de-grafana"}
 ```
 
-El claim `jti` no es utilizado actualmente por Grafana y se incluye por compatibilidad futura.
+- `allow_embedding` va en `[security]`, no en `[auth.jwt]`: sin eso, los navegadores se niegan a mostrar Grafana dentro del iframe de GLPI.
+- `jwk_set_url` es la **URL JWKS** que se muestra en la pestaña **JWT / modo sin proxy**.
+- `enable_login_token` hace que Grafana conserve la sesión que abrió el token, para que carguen los paneles del tablero.
+
+**Claims JWT:** El plugin emite los tokens con `iss` = `glpi_plugin`, un claim `aud` (audience) con la URL de Grafana, un `sub` con el usuario de Grafana, y un claim `jti` (JWT ID) con un valor aleatorio único por token. Grafana ignora `iss`/`aud` a menos que `expect_claims` los exija, como arriba. **No** fijar `"sub"` ahí: eso solo funciona en modo `legacy` — en modo `per_user` (ver [Modo de autenticación](#modo-de-autenticación-legacy-vs-por-usuario)) cada usuario de GLPI tiene su propio `sub`, así que uno fijo rechaza a todos menos a una cuenta. El claim `jti` no es utilizado actualmente por Grafana y se incluye por compatibilidad futura.
 
 **Recomendación — limpiar auth_token de los logs:** El JWT se envía como parámetro de URL (`?auth_token=…`), por lo que puede aparecer en los logs de acceso del reverse proxy de Grafana. Para evitarlo, configurar el proxy para redactar u omitir ese parámetro de los logs. Ejemplo para nginx:
 
@@ -541,11 +571,11 @@ Para Apache, usar una directiva `CustomLog` con un formato que registre `%U` (ru
 
 ### Variables de sesión
 
-El plugin puede enviar datos de la sesión de GLPI a los paneles de Grafana como variables de URL (`var-*`). Esto permite que Grafana filtre o personalice los paneles según el contexto del usuario conectado.
+El plugin puede enviar datos de la sesión de GLPI a los tableros de Grafana como variables de URL (`var-*`). Esto permite que Grafana filtre o personalice los tableros según el contexto del usuario conectado.
 
-En la página de configuración, activar las variables que se quieran enviar:
+En la pestaña **Variables de contexto** de la página de configuración, activar las variables que se quieran enviar:
 
-![Configuración de variables de sesión](./docs/screenshots/sessionVars.png "Configuración de variables de sesión")
+![Pestaña Variables de contexto](./docs/screenshots/contextVarsEs.png "Pestaña Variables de contexto")
 
 Variables disponibles:
 
@@ -563,18 +593,17 @@ Variables disponibles:
 | `var-glpi_groups` | Grupos (IDs separados por coma) |
 | `var-glpi_language` | Idioma |
 
-Para usarlas en Grafana, crear variables de dashboard con los mismos nombres (sin el prefijo `var-`).
+Para usarlas en Grafana, crear variables de tablero con los mismos nombres (sin el prefijo `var-`).
 
-> **Nota:** Estas variables son simples parámetros de templating de Grafana, enviados como query params en la URL — no son un mecanismo de control de acceso. Grafana no verifica que el valor de la URL corresponda al usuario que realmente está viendo el panel; simplemente lo usa para filtrar o personalizar los paneles del dashboard, igual que cualquier otra variable de dashboard. Si un panel usa alguna de estas variables para restringir qué datos muestra (por ejemplo, filtrando por entidad), esa restricción tiene que estar garantizada del lado de Grafana/el data source (por ejemplo, con los permisos de datos propios de la cuenta), y no asumirse a partir del valor que GLPI haya enviado.
+> **Nota:** Estas variables son simples parámetros de templating de Grafana, enviados como query params en la URL — no son un mecanismo de control de acceso. Grafana no verifica que el valor de la URL corresponda al usuario que realmente está viendo el tablero; simplemente lo usa para filtrar o personalizar los paneles del tablero, igual que cualquier otra variable de tablero. Si un panel usa alguna de estas variables para restringir qué datos muestra (por ejemplo, filtrando por entidad), esa restricción tiene que estar garantizada del lado de Grafana/el data source (por ejemplo, con los permisos de datos propios de la cuenta), y no asumirse a partir del valor que GLPI haya enviado.
 
 ### Configuración de permisos
 
-Una vez configurado todo, hacer clic en el botón **Permisos** de la página de configuración del plugin para abrir la página de gestión de permisos.
+Una vez configurado todo, hacer clic en el botón **Gestionar permisos de tableros**, arriba de todo en la página de configuración del plugin, para abrir la página de gestión de permisos.
 
-Desde ahí se puede asignar acceso a paneles individualmente a usuarios, grupos, perfiles o entidades. Cada entrada permite seleccionar qué paneles específicos son visibles.
+Desde ahí se puede asignar acceso a tableros individualmente a usuarios, grupos, perfiles o entidades. Cada entrada permite seleccionar qué tableros específicos son visibles.
 
-![Página de permisos](./docs/screenshots/permissionsPage.png "Página de gestión de permisos")
-![Entrada de permisos](./docs/screenshots/permissionsEntry.png "Agregar una entrada de permisos")
+![Página de permisos de tableros](./docs/screenshots/dashPermsEs.png "Página de permisos de tableros")
 
 ### Rotación de claves
 
@@ -584,50 +613,53 @@ La rotación **no** necesariamente termina las sesiones ya establecidas en Grafa
 
 ### Modelo de seguridad
 
-> **Importante:** Los permisos por panel descritos arriba son únicamente un **filtro de visualización dentro de GLPI**. El límite de seguridad real en Grafana es el conjunto de permisos del usuario dedicado de Grafana configurado en el plugin. Ver [Modo de autenticación](#modo-de-autenticación-legacy-vs-por-usuario) más abajo para una alternativa donde es Grafana mismo el que hace cumplir los permisos por usuario.
->
-> Cualquier usuario de GLPI que tenga al menos un permiso de panel se autenticará en Grafana como ese usuario dedicado compartido. Desde el punto de vista de Grafana, todos son el mismo usuario, y potencialmente pueden acceder a cualquier panel, carpeta o fuente de datos a los que ese usuario tenga acceso — no solo los habilitados en GLPI.
->
-> Para reducir la exposición, configurar el usuario dedicado de Grafana con los permisos mínimos necesarios: otorgarle acceso solo a las carpetas y paneles que se quieran mostrar dentro de GLPI, y nada más.
+Lo que protegen realmente los permisos de tableros de arriba depende del **Modo de autenticación** (pestaña Conexión — detalle en [Modo de autenticación](#modo-de-autenticación-legacy-vs-por-usuario) más abajo). Arriba de todo en la página de configuración se muestra este mismo resumen, con el modo guardado marcado.
+
+- **Legacy (una única cuenta de Grafana compartida):** los permisos son únicamente un **filtro de visualización dentro de GLPI**. Todo usuario de GLPI que tenga al menos un permiso de tablero se autentica en Grafana como el usuario dedicado compartido, así que para Grafana todos son el mismo usuario y potencialmente pueden llegar a cualquier tablero, carpeta o fuente de datos a la que llegue ese usuario — no solo a los habilitados en GLPI. Configurar ese usuario con los permisos mínimos necesarios: acceso solo a las carpetas y tableros que se quieran mostrar dentro de GLPI, y nada más.
+- **Una cuenta de Grafana por usuario de GLPI:** cada usuario de GLPI tiene su propia cuenta de Grafana y el plugin replica sus permisos en los permisos de esa cuenta, así que es Grafana mismo el que los hace cumplir. Los cambios de permisos se envían en el momento; los cambios de pertenencia a grupos, perfiles y entidades llegan a Grafana con la próxima ejecución de la acción automática de sincronización de permisos. Acá el usuario dedicado tiene que ser **Grafana Server Admin**, lo que convierte a sus credenciales, guardadas en GLPI, en la parte sensible: restringir el acceso a ellas.
+
+En los dos modos, sin el [proxy inverso](#modo-reverse-proxy-sacar-el-token-de-la-url) la URL de cada tablero lleva un token de corta duración; el proxy inverso lo saca.
 
 ### Modo de autenticación: legacy vs. por usuario
 
-En la página de configuración, **Auth mode** controla cómo se autentican los usuarios de GLPI contra Grafana:
+En la pestaña **Conexión** de la página de configuración, **Modo de autenticación** controla cómo se autentican los usuarios de GLPI contra Grafana:
 
 | Modo | Comportamiento |
 |---|---|
-| **Legacy (cuenta de Grafana compartida)** | El comportamiento original descrito arriba: todo usuario de GLPI con al menos un permiso de panel se autentica con la misma cuenta compartida de Grafana. Simple de configurar, pero el límite de seguridad real son los permisos propios de esa cuenta en Grafana, no los permisos de GLPI. |
-| **Una cuenta de Grafana por usuario de GLPI** | El plugin provisiona una cuenta dedicada de Grafana para cada usuario de GLPI la primera vez que queda cubierto por un permiso de panel (de forma perezosa — la mayoría de las instancias nunca van a tener una cuenta por cada usuario de GLPI, solo por los que realmente ven algo), y refleja los permisos de Grupo/Perfil/Entidad/Usuario de este plugin en los permisos propios de esa cuenta dentro de Grafana. Cada usuario de GLPI pasa a ser un usuario distinto en Grafana, así que es Grafana mismo el que hace cumplir exactamente lo que GLPI otorgó — sin el riesgo de una cuenta compartida. |
+| **Legacy (una única cuenta de Grafana compartida)** | El comportamiento original descrito arriba: todo usuario de GLPI con al menos un permiso de tablero se autentica con la misma cuenta compartida de Grafana. Simple de configurar, pero el límite de seguridad real son los permisos propios de esa cuenta en Grafana, no los permisos de GLPI. |
+| **Una cuenta de Grafana por usuario de GLPI** | El plugin provisiona una cuenta dedicada de Grafana para cada usuario de GLPI la primera vez que queda cubierto por un permiso de tablero (de forma perezosa — la mayoría de las instancias nunca van a tener una cuenta por cada usuario de GLPI, solo por los que realmente ven algo), y refleja los permisos de Grupo/Perfil/Entidad/Usuario de este plugin en los permisos propios de esa cuenta dentro de Grafana. Cada usuario de GLPI pasa a ser un usuario distinto en Grafana, así que es Grafana mismo el que hace cumplir exactamente lo que GLPI otorgó — sin el riesgo de una cuenta compartida. |
 
 **Valores por defecto:** una instalación nueva (sin ninguna configuración previa de este plugin) arranca directamente con `per_user` y el reverse proxy ya activado. Una instalación existente que se actualiza a una versión que incluye esta feature sigue comportándose exactamente igual que antes (`legacy`, proxy apagado) — no cambia nada solo, ya que el proxy necesita la infraestructura configurada primero (abajo), y esta distinción se hace una sola vez, al instalar/actualizar, no se vuelve a evaluar después.
 
 **Requisitos del modo `per_user`:**
-- La credencial de Grafana configurada en el plugin (punto 2 arriba) debe tener permisos de **Grafana Server Admin** (no alcanza con un rol Admin de organización) — el plugin usa la API `admin/users` para crear cuentas bajo demanda, y solo un Server Admin puede llamarla.
-- Una tarea cron de GLPI, **Sync Grafana dashboard permissions**, corre periódicamente (Configuración > Acciones automáticas) para detectar cambios de membresía en Grupos/Perfiles/Entidades (un usuario agregado a un grupo, un perfil otorgado en una nueva entidad, etc.) y empujar los cambios de permisos resultantes a Grafana. Esto es asíncrono — un cambio de membresía en GLPI puede tardar hasta un ciclo de cron en reflejarse en los permisos propios de Grafana.
-- Cambiar el toggle de `legacy` a `per_user` y guardar dispara una migración inmediata de una sola vez: todo panel con al menos un permiso se resincroniza en el momento (sin esperar al cron), en base a los permisos de GLPI en ese instante.
+- El **Usuario dedicado de Grafana** (pestaña Conexión) debe tener permisos de **Grafana Server Admin** (no alcanza con un rol Admin de organización) — el plugin usa la API `admin/users` para crear cuentas bajo demanda, y solo un Server Admin puede llamarla.
+- Una tarea cron de GLPI, **Sincronizar permisos de tableros de Grafana (modo de autenticación por usuario)**, corre periódicamente (Configuración > Acciones automáticas) para detectar cambios de membresía en Grupos/Perfiles/Entidades (un usuario agregado a un grupo, un perfil otorgado en una nueva entidad, etc.) y empujar los cambios de permisos resultantes a Grafana. Esto es asíncrono — un cambio de membresía en GLPI puede tardar hasta un ciclo de cron en reflejarse en los permisos propios de Grafana.
+- Cambiar el toggle de `legacy` a `per_user` y guardar dispara una migración inmediata de una sola vez: todo tablero con al menos un permiso se resincroniza en el momento (sin esperar al cron), en base a los permisos de GLPI en ese instante.
 
 Cambiar de `per_user` a `legacy` **no** borra las cuentas de Grafana por usuario que el plugin creó — simplemente deja de usarlas; la cuenta compartida (modo legacy) vuelve a encargarse de la autenticación.
 
 ### Modo reverse proxy (sacar el token de la URL)
 
-Por defecto — tanto en modo `legacy` como `per_user` — la URL del iframe del panel incluye el JWT como parámetro de query (`?auth_token=…`). Esto es necesario para el método `auth.jwt` de Grafana, pero significa que el token puede terminar en el historial del navegador, en headers de referrer, o (si no se siguió la recomendación de limpieza de logs de arriba) en logs de acceso.
+Por defecto — tanto en modo `legacy` como `per_user` — la URL del iframe del tablero incluye el JWT como parámetro de query (`?auth_token=…`). Esto es necesario para el método `auth.jwt` de Grafana, pero significa que el token puede terminar en el historial del navegador, en headers de referrer, o (si no se siguió la recomendación de limpieza de logs de arriba) en logs de acceso.
 
-El checkbox **Route dashboards through a reverse proxy** saca el token de la URL por completo, haciendo que el propio nginx/Apache delante de Grafana afirme la identidad del usuario directamente desde la cookie de sesión de GLPI, en vez de desde un token en la URL. Esto requiere configuración adicional de infraestructura (abajo) y es opt-in — las instalaciones existentes siguen funcionando exactamente igual que antes hasta que se active.
+El checkbox **Cargar los tableros a través de un proxy inverso** (pestaña Proxy inverso) saca el token de la URL por completo, haciendo que el propio nginx/Apache delante de Grafana afirme la identidad del usuario directamente desde la cookie de sesión de GLPI, en vez de desde un token en la URL. Esto requiere configuración adicional de infraestructura (abajo) y es opt-in — las instalaciones existentes siguen funcionando exactamente igual que antes hasta que se active.
 
 > **Nota:** El proxy solo cambia cómo llega la identidad a Grafana (vía un header de confianza en vez de un token en la URL) — funciona de forma independiente del modo de autenticación. En modo `legacy`, todos los usuarios siguen siendo la misma cuenta compartida de Grafana por debajo; en modo `per_user`, cada usuario de GLPI es su propia cuenta de Grafana. El proxy se puede combinar con cualquiera de los dos modos.
 
 > **Consejo:** la pestaña **Guía de configuración** de la página de config del plugin (`https://tu-url-de-glpi/plugins/grafana/front/config.php#setup`) genera cada bloque de abajo con tus propios valores (secreto del proxy, embed path, origen de GLPI…) — conviene usarla en vez de adaptar estos ejemplos a mano.
 
-**Cómo funciona:** nginx usa una subrequest (`auth_request`) contra `front/auth_check.php` de GLPI en cada request al panel. Ese endpoint lee la cookie de sesión de GLPI y devuelve `200` con un header `X-Grafana-User` (el nombre de usuario de Grafana con el que autenticar) si el usuario de GLPI tiene sesión iniciada y está cubierto por al menos un permiso de panel, o `401`/`403` en caso contrario. El proxy reenvía ese header a Grafana, que está configurado para confiar en él (`auth.proxy`) en vez de esperar un JWT.
+**Cómo funciona:** nginx usa una subrequest (`auth_request`) contra `front/auth_check.php` de GLPI en cada request al tablero. Ese endpoint lee la cookie de sesión de GLPI y devuelve `200` con un header `X-Grafana-User` (el nombre de usuario de Grafana con el que autenticar) si el usuario de GLPI tiene sesión iniciada y está cubierto por al menos un permiso de tablero, o `401`/`403` en caso contrario. El proxy reenvía ese header a Grafana, que está configurado para confiar en él (`auth.proxy`) en vez de esperar un JWT.
+
+![Pestaña Proxy inverso](./docs/screenshots/proxyTabEs.png "Pestaña Proxy inverso")
 
 **Pasos de configuración:**
 
-1. **Proxy base URL y proxy embed path.** El iframe del panel tiene que cargarse desde el mismo origen que ya tiene la cookie de sesión de GLPI — en casi cualquier instalación real, eso es la **URL de GLPI**, no la URL de Grafana de arriba (ese campo sigue apuntando a la dirección real de Grafana, usada para las llamadas de API servidor-a-servidor del plugin). Configurar:
-   - **Proxy base URL**: la URL de GLPI (por ejemplo `https://tu-url-de-glpi`). Dejar vacío solo si nginx/Apache reversea Grafana genuinamente bajo el mismo dominio que el campo URL de Grafana — que ambas URLs sean iguales es la excepción, no la regla.
-   - **Proxy embed path**: la ruta de location que usa la configuración del servidor web de abajo para la ruta de embed autenticada (por ejemplo `/embed`). Ninguno de los dos campos es algo que el plugin calcule o valide más allá de su forma básica — son un simple reflejo de lo que se configure en el paso 2.
-2. **Configurar el servidor web — en lo que sea que sirva la URL de GLPI**, no la de Grafana. La subrequest de `auth_check.php` necesita leer la cookie de sesión de GLPI, que el navegador solo manda al origen propio de GLPI; desde ahí, nginx/Apache puede igual reenviar el contenido real del panel a Grafana cruzando la red — Grafana no necesita estar en el mismo host. Ejemplo para **nginx**:
+1. **URL base y ruta de embebido del proxy** (pestaña **Proxy inverso**). El iframe del tablero tiene que cargarse desde el mismo origen que ya tiene la cookie de sesión de GLPI — en casi cualquier instalación real, eso es la **URL de GLPI**, no la URL de Grafana de arriba (ese campo sigue apuntando a la dirección real de Grafana, usada para las llamadas de API servidor-a-servidor del plugin). Configurar:
+   - **URL base del proxy**: la URL de GLPI (por ejemplo `https://tu-url-de-glpi`). Dejar vacío solo si nginx/Apache reversea Grafana genuinamente bajo el mismo dominio que el campo URL de Grafana — que ambas URLs sean iguales es la excepción, no la regla.
+   - **Ruta de embebido del proxy**: la ruta de location que usa la configuración del servidor web de abajo para la ruta de embed autenticada (por ejemplo `/embed`). Ninguno de los dos campos es algo que el plugin calcule o valide más allá de su forma básica — son un simple reflejo de lo que se configure en el paso 2.
+2. **Configurar el servidor web — en lo que sea que sirva la URL de GLPI**, no la de Grafana. La subrequest de `auth_check.php` necesita leer la cookie de sesión de GLPI, que el navegador solo manda al origen propio de GLPI; desde ahí, nginx/Apache puede igual reenviar el contenido real del tablero a Grafana cruzando la red — Grafana no necesita estar en el mismo host. Ejemplo para **nginx**:
 
-   Este ejemplo es más extenso que un solo bloque `location` — pasó por una sesión real de debugging en producción (dashboards con datos reales, no solo la carga inicial del iframe), y cada pieza de abajo existe porque sacarla rompió algo concreto. Agregar esto una sola vez, en el bloque `http {}` de `nginx.conf` (omitir si algún otro sitio ya lo define):
+   Este ejemplo es más extenso que un solo bloque `location` — pasó por una sesión real de debugging en producción (tableros con datos reales, no solo la carga inicial del iframe), y cada pieza de abajo existe porque sacarla rompió algo concreto. Agregar esto una sola vez, en el bloque `http {}` de `nginx.conf` (omitir si algún otro sitio ya lo define):
 
    ```nginx
    # Lo necesita cada location con upgrade de websocket de abajo (Grafana Live).
@@ -650,7 +682,7 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
    # Permite que la config del lado de Grafana (paso 4 de abajo) distinga
    # este request originado en GLPI de alguien que le pega directo a la
    # URL de Grafana. Copiar el valor exacto desde la página de config del
-   # plugin ("Proxy shared secret") — nunca tipearlo a mano en ninguno de
+   # plugin ("Secreto compartido del proxy") — nunca tipearlo a mano en ninguno de
    # los dos lados.
    proxy_set_header X-Glpi-Grafana-Secret "tu-proxy-secret-de-la-config-del-plugin";
    ```
@@ -697,7 +729,7 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
            fastcgi_param CONTENT_LENGTH "";
        }
 
-       # Ruta de embed autenticada — debe coincidir con "Proxy embed path"
+       # Ruta de embed autenticada — debe coincidir con "Ruta de embebido del proxy"
        # arriba. root_url/serve_from_sub_path quedan intencionalmente sin
        # tocar en grafana.ini (Grafana sigue creyendo que se sirve desde
        # "/"), así que este location compensa el prefijo "/embed" él
@@ -737,7 +769,7 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
            sub_filter 'public/img/'   'embed/public/img/';
            # Le dice al frontend de Grafana (el basename de React Router,
            # y su cargador de plugins/módulos) qué prefijo esperar. Sin
-           # esto, el HTML del dashboard carga pero la página muestra de
+           # esto, el HTML del tablero carga pero la página muestra de
            # inmediato el "Página no encontrada" propio de Grafana.
            sub_filter '"appSubUrl":""' '"appSubUrl":"/embed"';
 
@@ -787,7 +819,7 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
        }
 
        # Evaluación de feature flags (OpenFeature). Bajo impacto si queda
-       # rota — los dashboards igual renderizan, solo fallan los feature
+       # rota — los tableros igual renderizan, solo fallan los feature
        # flags del lado del cliente — pero es barato proxyarla bien.
        location /ofrep/ {
            include snippets/grafana-auth.conf;
@@ -835,12 +867,12 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
    - `whitelist` debe listar la(s) IP(s) desde las que el propio nginx/Apache se conecta a Grafana — Grafana solo confía en el header del proxy si viene de estas direcciones.
    - `auto_sign_up = false` es deliberado: en modo `per_user` el plugin ya crea las cuentas vía la API de Admin, así que Grafana nunca debería crear una silenciosamente a partir de un valor de header no reconocido; en modo `legacy` la cuenta compartida ya existe también.
    - `auth.proxy` puede convivir con `auth.jwt` (usado cuando el checkbox del proxy está apagado) — dejar `[auth.jwt]` configurado como antes; Grafana prueba `auth.proxy` primero para requests que traen el header de confianza, y ese header solo llega a Grafana a través de la location `/embed` de arriba.
-   - **`[live] allowed_origins` es obligatorio, no opcional, cada vez que "Proxy base URL" es distinto de "URL de Grafana"** (el caso normal — ver paso 1): la página del dashboard corre en el origen de GLPI, así que el header `Origin` del upgrade de websocket de Grafana Live es la URL de GLPI, no la propia de Grafana. Grafana Live por defecto solo valida el `Origin` contra su propio `root_url`; sin esto, cada conexión de websocket falla con un `400 Bad Request` genérico que no da ninguna pista de que esta sea la causa. Este ajuste no tiene relación con `auth.proxy`/la config de nginx de arriba — es un chequeo aparte del lado de Grafana, así que ningún cambio de nginx lo arregla.
+   - **`[live] allowed_origins` es obligatorio, no opcional, cada vez que "URL base del proxy" es distinto de "URL de Grafana"** (el caso normal — ver paso 1): la página del tablero corre en el origen de GLPI, así que el header `Origin` del upgrade de websocket de Grafana Live es la URL de GLPI, no la propia de Grafana. Grafana Live por defecto solo valida el `Origin` contra su propio `root_url`; sin esto, cada conexión de websocket falla con un `400 Bad Request` genérico que no da ninguna pista de que esta sea la causa. Este ajuste no tiene relación con `auth.proxy`/la config de nginx de arriba — es un chequeo aparte del lado de Grafana, así que ningún cambio de nginx lo arregla.
    - Reiniciar Grafana después de cambiar `grafana.ini`.
 
 4. **Proteger el acceso directo a Grafana contra suplantación de identidad — obligatorio, no opcional.** El `whitelist` de `auth.proxy` de arriba solo restringe por IP de origen, y en la mayoría de las instalaciones todo lo que llega a Grafana —el tráfico legítimo embebido que viene del servidor web de GLPI, **y** cualquiera que le pegue directo a la URL de Grafana— llega desde el mismo lugar (típicamente `localhost`, porque lo que sea que esté delante de Grafana suele reenviarle por loopback). El whitelist no puede distinguir entre ambos casos. Sin este paso, **cualquiera que pueda llegar directo a la URL de Grafana puede setear `X-WEBAUTH-USER` él mismo y autenticarse como cualquier usuario de Grafana —incluido un admin— sin ninguna sesión de GLPI.**
 
-   Esto se cierra con el **Proxy shared secret** que se muestra (con botón de copiar) en la página de config del plugin — un valor aleatorio que el plugin genera solo, que ya se manda como header `X-Glpi-Grafana-Secret` desde el snippet `grafana-auth.conf` del paso 2. Configurar lo que sea que sirva directamente la URL de Grafana (su propio servidor web, probablemente en otro host que el de GLPI) para que solo confíe en `X-WEBAUTH-USER` cuando ese secreto esté presente y sea correcto. Ejemplo para **nginx**:
+   Esto se cierra con el **Secreto compartido del proxy** que se muestra (con botón de copiar) en la pestaña **Proxy inverso** de la página de config del plugin — un valor aleatorio que el plugin genera solo, que ya se manda como header `X-Glpi-Grafana-Secret` desde el snippet `grafana-auth.conf` del paso 2. Configurar lo que sea que sirva directamente la URL de Grafana (su propio servidor web, probablemente en otro host que el de GLPI) para que solo confíe en `X-WEBAUTH-USER` cuando ese secreto esté presente y sea correcto. Ejemplo para **nginx**:
 
    ```nginx
    # En el servidor que sirve directamente tu URL de Grafana — no el
@@ -883,21 +915,23 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
    </VirtualHost>
    ```
 
-5. Activar el checkbox **Route dashboards through a reverse proxy** en la página de configuración y guardar.
+5. Activar el checkbox **Cargar los tableros a través de un proxy inverso** en la pestaña **Proxy inverso** y guardar.
 6. Abrir la pestaña **Diagnóstico y acciones** y verificar que no informe errores (ver [Diagnóstico](#diagnóstico) más abajo).
 
 ### Diagnóstico
 
-La pestaña **Diagnóstico y acciones** de la página de configuración chequea la configuración **guardada** — del lado de GLPI, a través de la API de Grafana y desde tu propio navegador — y no modifica nada. Los chequeos corren al abrir la pestaña (y con su botón **Run the checks**), no en cada carga de la página de configuración, porque le pegan a Grafana.
+La pestaña **Diagnóstico y acciones** de la página de configuración revisa la configuración **guardada** — del lado de GLPI, a través de la API de Grafana y desde tu propio navegador — y no modifica nada. Los checks corren al abrir la pestaña (y con su botón **Ejecutar los checks**), no en cada carga de la página de configuración, porque le pegan a Grafana.
 
-Cada fila queda en verde (OK), amarillo (warning) o rojo (error), con lo que se encontró y, cuando sirve, una pista 💡 de qué revisar. Un chequeo que el modo configurado no usa queda como *Not applicable*, y uno que no pudo correr porque falló otro anterior queda como *Skipped* — los dos dicen por qué. Con el reverse proxy desactivado, sus chequeos se ocultan, salvo que encuentren un problema.
+Cada fila queda en verde (OK), amarillo (Advertencia) o rojo (Error), con lo que se encontró y, cuando sirve, una pista 💡 de qué revisar. Un check que el modo configurado no usa queda como *No aplica*, y uno que no pudo correr porque falló otro anterior queda como *Omitido* — los dos dicen por qué. Con el reverse proxy desactivado, sus checks se ocultan, salvo que encuentren un problema.
 
-| Grupo | Qué chequea |
+![Pestaña Diagnóstico](./docs/screenshots/checksTabEs.png "Pestaña Diagnóstico y acciones")
+
+| Grupo | Qué revisa |
 |---|---|
-| Lado GLPI | URL, usuario y contraseña de Grafana guardados; en modo proxy, el secreto compartido, la proxy base URL y el embed path; en modo `per_user`, que la acción automática de sincronización de permisos esté registrada, activa y haya corrido. |
+| Lado de GLPI | URL, usuario y contraseña de Grafana guardados; en modo proxy, el secreto compartido, la URL base del proxy y la ruta de embebido; en modo `per_user`, que la acción automática de sincronización de permisos esté registrada, activa y haya corrido. |
 | Cuenta de Grafana | Que el usuario dedicado pueda loguearse en la API de Grafana; en modo `per_user`, que sea Grafana Admin. Los errores de API vienen con una pista según la causa (DNS, conexión rechazada, timeout, certificado no confiable, contraseña incorrecta, URL incorrecta, redirect, URL rechazada por `GLPI_SERVERSIDE_URL_ALLOWLIST` de GLPI — cuyo valor por defecto rechaza URLs con puerto explícito, como `:3000`). |
-| Settings de Grafana (grafana.ini) | La configuración con la que Grafana está corriendo realmente, comparada con lo que pide la guía: `allow_embedding`, y después `[auth.proxy]` y `[live] allowed_origins` en modo proxy, o `[auth.jwt]` (`jwk_set_url` apuntando a este GLPI, `url_login`, `enable_login_token`, `username_claim`, `expect_claims`) si no. Requiere que el usuario dedicado sea Grafana Admin; sin eso el grupo queda como *Skipped* y hay que comparar el `grafana.ini` a mano. |
+| Configuración de Grafana (grafana.ini) | La configuración con la que Grafana está corriendo realmente, comparada con lo que pide la guía: `allow_embedding`, y después `[auth.proxy]` y `[live] allowed_origins` en modo proxy, o `[auth.jwt]` (`jwk_set_url` apuntando a este GLPI, `url_login`, `enable_login_token`, `username_claim`, `expect_claims`) si no. Requiere que el usuario dedicado sea Grafana Admin; sin eso el grupo queda como *Omitido* y hay que comparar el `grafana.ini` a mano. |
 | Seguridad | Le manda a la URL de Grafana un request con solo el header `X-WEBAUTH-USER` (el login del propio usuario dedicado — sin contraseña ni secreto compartido): Grafana **no** tiene que loguearlo. Corre también con el proxy desactivado, por si `[auth.proxy]` quedó activo en Grafana. Solo se prueba la URL de Grafana configurada; otras direcciones por las que se pueda llegar a Grafana no. |
-| Desde este navegador (modo proxy) | Un request a `<proxy base URL><embed path>/api/user` y un websocket de Grafana Live a `<embed path>/api/live/ws`, con tu sesión de GLPI — el mismo camino que recorre el iframe de un dashboard. Distingue un rechazo del servidor web de GLPI (`auth_check.php`), uno de Grafana (normalmente el secreto compartido no coincide), un location de nginx faltante y un upstream inalcanzable. Los navegadores no exponen por qué falló un websocket, así que esa fila lista las causas habituales en orden. En modo `per_user`, correrlo con un usuario que tenga al menos un permiso sobre un dashboard: GLPI rechaza a cualquier otro a propósito. |
+| Desde este navegador (modo proxy) | Un request a `<proxy base URL><embed path>/api/user` y un websocket de Grafana Live a `<embed path>/api/live/ws`, con tu sesión de GLPI — el mismo camino que recorre el iframe de un tablero. Distingue un rechazo del servidor web de GLPI (`auth_check.php`), uno de Grafana (normalmente el secreto compartido no coincide), un location de nginx faltante y un upstream inalcanzable. Los navegadores no exponen por qué falló un websocket, así que esa fila lista las causas habituales en orden. En modo `per_user`, correrlo con un usuario que tenga al menos un permiso sobre un tablero: GLPI rechaza a cualquier otro a propósito. |
 
 No cubre: si **el servidor de Grafana** llega a la URL del JWKS (ver *Troubleshooting de JWKS* más arriba), ni lo que solo se ve en los logs de Grafana o del servidor web — los requests rechazados por `auth_check.php` quedan registrados en el `grafana-errors.log` del plugin, en el directorio de logs de GLPI.

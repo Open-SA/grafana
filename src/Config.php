@@ -88,7 +88,7 @@ class Config extends CommonDBTM
             return '';
         }
 
-        return (new GLPIKey())->decrypt($secret);
+        return (new GLPIKey())->decrypt($secret) ?? '';
     }
 
     /**
@@ -219,8 +219,9 @@ class Config extends CommonDBTM
         }
 
         // Same server-side allow-list core enforces on its own outbound requests
-        // (GLPI_SERVERSIDE_URL_ALLOWLIST) — isValidWebUrl() above only checks the scheme,
-        // so a loopback/link-local/private host would otherwise pass.
+        // (GLPI_SERVERSIDE_URL_ALLOWLIST) — isValidWebUrl() above only checks the scheme.
+        // Its GLPI 11 default only rejects an explicit port and credentials in the URL,
+        // not private or link-local hosts: blocking those is up to the admin's allow-list.
         if (!empty($input['url']) && !\Toolbox::isUrlSafe($input['url'])) {
             \Session::addMessageAfterRedirect(
                 __('Invalid Grafana URL: not allowed by this instance\'s server-side URL allow-list.', 'grafana'),
