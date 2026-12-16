@@ -189,7 +189,7 @@ function plugin_grafana_install()
             'url'                => '',
             'token'              => '',
             'username'           => '',
-            'token_lifetime'     => 10,
+            'token_lifetime'     => 3,
             'auth_mode'          => $isFreshInstall ? 'per_user' : 'legacy',
             'sync_pending_since' => '',
             'proxy_enabled'      => $isFreshInstall ? 1 : 0,

@@ -34,7 +34,6 @@ namespace GlpiPlugin\Grafana;
 
 use CommonDBTM;
 use Config as GlpiConfig;
-use CommonGLPI;
 use GLPIKey;
 use Session;
 use GlpiPlugin\Grafana\APIClient;
@@ -42,9 +41,21 @@ use Glpi\Application\View\TemplateRenderer;
 
 class Config extends CommonDBTM
 {
+    public static $rightname = 'config';
+
     public static function getTypeName($nb = 0)
     {
         return __('Grafana', 'grafana');
+    }
+
+    public static function getMenuName()
+    {
+        return __('Grafana', 'grafana');
+    }
+
+    public static function getIcon()
+    {
+        return 'ti ti-chart-infographic';
     }
 
     /**
@@ -95,29 +106,6 @@ class Config extends CommonDBTM
         $path = '/' . ltrim($path, '/');
 
         return rtrim($path, '/');
-    }
-
-    public function getTabNameForItem(CommonGLPI $item, $withtemplate = 0)
-    {
-        switch ($item->getType()) {
-            case 'Config':
-                return self::createTabEntry(self::getTypeName(), 0, -1, 'ti ti-chart-infographic');
-        }
-
-        return '';
-    }
-
-    public static function displayTabContentForItem(
-        CommonGLPI $item,
-        $tabnum = 1,
-        $withtemplate = 0,
-    ) {
-        switch (get_class($item)) {
-            case GlpiConfig::class:
-                return self::showForConfig($item, $withtemplate);
-        }
-
-        return true;
     }
 
     public static function showForConfig(GlpiConfig $config, $withtemplate = 0)

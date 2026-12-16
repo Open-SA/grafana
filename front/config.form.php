@@ -95,7 +95,7 @@ if (isset($_REQUEST["empty_button"])) {
 
     $input = [
         'lightmode'        => (int) ($_POST['lightmode'] ?? 0),
-        'token_lifetime'   => max(3, (int) ($_POST['token_lifetime'] ?? 10)),
+        'token_lifetime'   => max(3, (int) ($_POST['token_lifetime'] ?? 3)),
         'proxy_enabled'    => (int) ($_POST['proxy_enabled'] ?? 0),
         'proxy_embed_path' => GrafanaConfig::normalizeEmbedPath($_POST['proxy_embed_path'] ?? ''),
     ];
@@ -121,7 +121,7 @@ if (isset($_REQUEST["empty_button"])) {
             false,
             ERROR,
         );
-        $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+        $url = GrafanaConfig::getSearchURL();
         Html::redirect($url);
     }
 
@@ -136,7 +136,7 @@ if (isset($_REQUEST["empty_button"])) {
             false,
             ERROR,
         );
-        $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+        $url = GrafanaConfig::getSearchURL();
         Html::redirect($url);
     }
 
@@ -149,7 +149,7 @@ if (isset($_REQUEST["empty_button"])) {
             false,
             ERROR,
         );
-        $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+        $url = GrafanaConfig::getSearchURL();
         Html::redirect($url);
     }
 
@@ -197,9 +197,9 @@ if (isset($_REQUEST["empty_button"])) {
     }
 
     Session::addMessageAfterRedirect(__('Configuration saved successfully'), true);
-    Html::redirect(Toolbox::getItemTypeFormURL('Config'));
+    Html::redirect(GrafanaConfig::getSearchURL());
 } else {
-    $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
+    $url = GrafanaConfig::getSearchURL();
     Session::addMessageAfterRedirect(__('Theres been some kind of error'), false, ERROR);
     Html::redirect($url);
 }

@@ -119,7 +119,7 @@ class Token
             ->issuedBy('glpi_plugin')
             ->permittedFor(rtrim($config['url'], '/'))
             ->identifiedBy(bin2hex(random_bytes(16)))
-            ->expiresAt($now->modify('+' . max(3, (int) ($config['token_lifetime'] ?? 10)) . ' minutes'))
+            ->expiresAt($now->modify('+' . max(3, (int) ($config['token_lifetime'] ?? 3)) . ' minutes'))
             ->relatedTo($subject)
             ->withHeader('kid', self::keyId($public_key))
             ->getToken($signer_config->signer(), $signer_config->signingKey());
