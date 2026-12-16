@@ -34,6 +34,7 @@ namespace GlpiPlugin\Grafana;
 
 use CommonDBTM;
 use Config as GlpiConfig;
+use CronTask;
 use GLPIKey;
 use Session;
 use GlpiPlugin\Grafana\APIClient;
@@ -131,11 +132,17 @@ class Config extends CommonDBTM
             }
         }
 
+        $jwks_url     = $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php';
+        $proxy_secret = self::getProxySecret();
+
         TemplateRenderer::getInstance()->display('@grafana/config.html.twig', [
             'form_url'        => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/config.form.php',
             'current_config'  => $current_config,
-            'jwks_url'        => $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php',
-            'proxy_secret'    => self::getProxySecret(),
+            'jwks_url'        => $jwks_url,
+            'proxy_secret'    => $proxy_secret,
+            'setup'           => SetupGuide::getContext($current_config, $proxy_secret, $jwks_url),
+            'crontasks_url'   => CronTask::getSearchURL(),
+            'log_dir'         => GLPI_LOG_DIR,
             'is_valid'        => $is_valid,
             'api_status'      => $api_status,
             'last_error'      => $last_error,

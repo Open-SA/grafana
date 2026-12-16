@@ -1,0 +1,15 @@
+{% import '@grafana/setup/_macros.html.twig' as ph -%}
+# grafana.ini — restart Grafana after changing it.
+[security]
+allow_embedding = true
+
+[auth.jwt]
+enabled = true
+enable_login_token = true
+header_name = X-JWT-Assertion
+username_claim = sub
+url_login = true
+jwk_set_url = {{ ph.value('jwks-url', jwks_url) }}
+# Rejects tokens not issued by this plugin for this Grafana. No sub claim
+# here on purpose: in per-user mode it changes with every GLPI user.
+expect_claims = {"iss": "glpi_plugin", "aud": "{{ ph.value('grafana-url', grafana_url) }}"}

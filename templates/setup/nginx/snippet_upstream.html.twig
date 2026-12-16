@@ -1,0 +1,4 @@
+{% import '@grafana/setup/_macros.html.twig' as ph -%}
+# /etc/nginx/snippets/grafana-upstream.conf
+# How THIS web server reaches Grafana — not necessarily the public Grafana URL.
+proxy_pass {{ ph.input('grafana-upstream') }};

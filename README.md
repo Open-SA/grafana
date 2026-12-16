@@ -36,6 +36,8 @@ This plugin is a modified version of the [GLPI metabase plugin](https://github.c
 
 ### GLPI configuration
 
+The plugin has its own configuration page (**Setup > Grafana**, or the gear icon in Setup > Plugins), split into tabs. Its **Setup guide** tab walks through the whole setup and generates every config block described in this README (`grafana.ini`, nginx, the Grafana-side web server) filled in with your instance's own values — the examples below are the reference behind it.
+
 On the plugin's configuration page, you will need to provide the following information:
 
 ![Plugin config page](./docs/screenshots/configPageEn.png "Plugin config page")
@@ -58,12 +60,12 @@ You'll need to modify the following parameters in your grafana.ini file.
 Most parameters are self-explanatory, but here are a few key points:
 - Note that the **allow_embedding** option is not in the same configuration block as the other options.
 5. **Login URL:** Use the **JWKS URL** provided by the Grafana plugin in the previous section (point 4).
-6. **"sub" Parameter:** This must match the **username** you entered in the plugin configuration (point 2).
+6. **expect_claims:** Do **not** pin `"sub"` to the plugin's username as the screenshot above shows — that only works in `legacy` auth mode. In `per_user` mode (see [Auth mode](#auth-mode-legacy-vs-per-user)) every GLPI user gets its own `sub`, so a fixed one rejects everyone except the shared account. Use the issuer and audience instead (see below).
 
-**JWT claims:** The plugin includes an `aud` (audience) claim set to your Grafana URL, and a `jti` (JWT ID) claim with a unique random value per token. Grafana ignores `aud` unless you explicitly enforce it; to do so, add the following to your `[auth.jwt]` section in `grafana.ini`:
+**JWT claims:** The plugin issues tokens with `iss` = `glpi_plugin`, an `aud` (audience) claim set to your Grafana URL, a `sub` with the Grafana username, and a `jti` (JWT ID) claim with a unique random value per token. Grafana ignores `iss`/`aud` unless you explicitly enforce them; to do so, set this in your `[auth.jwt]` section in `grafana.ini`:
 
 ```ini
-expect_claims = {"aud": "https://your-grafana-url"}
+expect_claims = {"iss": "glpi_plugin", "aud": "https://your-grafana-url"}
 ```
 
 The `jti` claim is currently unused by Grafana and is included for forward compatibility.
@@ -129,7 +131,7 @@ From there you can assign dashboard access individually to users, groups, profil
 
 ### Key rotation
 
-The **Action(s)** section of the config page includes a **Rotate signing keys now** button. Clicking it generates a fresh RSA key pair and immediately invalidates every unused token — the `kid` served by the JWKS endpoint changes automatically along with it, so there's nothing else to configure on the Grafana side.
+The **Diagnostics and actions** tab of the config page includes a **Rotate signing keys now** button. Clicking it generates a fresh RSA key pair and immediately invalidates every unused token — the `kid` served by the JWKS endpoint changes automatically along with it, so there's nothing else to configure on the Grafana side.
 
 Rotation does **not** necessarily end sessions already established in Grafana: if `enable_login_token` is enabled in your `grafana.ini`, users who already exchanged their JWT for a Grafana session cookie keep working normally until that session expires on its own — rotation only affects tokens that haven't been used yet.
 
@@ -167,7 +169,9 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
 
 > **Note:** The proxy only changes how identity reaches Grafana (via a trusted header instead of a token in the URL) — it works independently of the auth mode. In `legacy` mode, every user is still the same shared Grafana account underneath; in `per_user` mode, each GLPI user is its own Grafana account. You can combine the proxy with either auth mode.
 
-**How it works:** nginx/Apache uses a subrequest (`auth_request` / `mod_auth_request`) to GLPI's `front/auth_check.php` on every dashboard request. That endpoint reads the GLPI session cookie and returns `200` with an `X-Grafana-User` header (the Grafana username to authenticate as) if the GLPI user is logged in and covered by at least one dashboard grant, or `401`/`403` otherwise. Your proxy then forwards that header to Grafana, which is configured to trust it (`auth.proxy`) instead of expecting a JWT.
+> **Tip:** the **Setup guide** tab of the plugin's config page (`https://your-glpi-url/plugins/grafana/front/config.php#setup`) generates every block below with your own values (proxy secret, embed path, GLPI origin…) — prefer it over adapting these examples by hand.
+
+**How it works:** nginx uses a subrequest (`auth_request`) to GLPI's `front/auth_check.php` on every dashboard request. That endpoint reads the GLPI session cookie and returns `200` with an `X-Grafana-User` header (the Grafana username to authenticate as) if the GLPI user is logged in and covered by at least one dashboard grant, or `401`/`403` otherwise. Your proxy then forwards that header to Grafana, which is configured to trust it (`auth.proxy`) instead of expecting a JWT.
 
 **Setup steps:**
 
@@ -353,37 +357,13 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
 
    **If there's another reverse proxy/load balancer in front of this nginx** (an edge proxy terminating TLS, Nginx Proxy Manager, Cloudflare, a cloud LB, etc.) — not Grafana's own front door, but something sitting in front of the GLPI vhost above — make sure it forwards `Upgrade`/`Connection` request headers unmodified. Some of these (Nginx Proxy Manager in particular) have a "trust upstream forwarded headers"-style toggle that, left off, silently strips those two headers before they ever reach this config; the symptom is a generic `400 Bad Request` on the Grafana Live websocket with no indication of where it came from, even though every `location` above is correct. This has nothing to do with any `location` block — it's a property of whatever sits in front of this nginx, if anything does.
 
-   Example for **Apache** (requires `mod_auth_request` and `mod_headers`):
+   **Apache on the GLPI side:** there is no built-in Apache equivalent of nginx's `auth_request`, which this whole mode relies on to ask GLPI, on every request, which user is logged in:
+   - `mod_lua` cannot make subrequests and has no HTTP client.
+   - `mod_authnz_fcgi` (2.4.10+) is the closest module — it delegates the decision to a FastCGI "authorizer" — but it forwards the original request's `SCRIPT_FILENAME`, `REQUEST_URI` and `REQUEST_METHOD` with no way to override them, and only talks TCP. It cannot call GLPI's `auth_check.php` through PHP-FPM (and would reproduce the POST/CSRF problem described above); it would need a separate authorizer application, which this plugin does not ship.
 
-   ```apache
-   # Internal-only subrequest target
-   <Location "/plugins/grafana/front/auth_check.php">
-       Require all granted
-   </Location>
+   If GLPI is served by Apache, either put nginx in front of it for the embed path (the config above, proxying everything else to Apache), or keep the proxy disabled and use the token-in-URL mode. The Grafana side (step 4) works with Apache.
 
-   # Authenticated embed route — must match "Proxy embed path" above
-   <Location "/embed/">
-       AuthType None
-       AuthFormProvider none
-
-       # Strip any client-supplied value first, before auth_request runs
-       RequestHeader unset X-WEBAUTH-USER
-
-       AuthRequestHeaderRequire ^X-Grafana-User$
-       AuthRequestFile "https://your-glpi-url/plugins/grafana/front/auth_check.php"
-       Require method GET
-
-       RequestHeader set X-WEBAUTH-USER "%{AUTH_REQUEST_HEADER_X-Grafana-User}e"
-
-       RewriteEngine on
-       RewriteRule ^/embed/(.*)$ /$1 [P]
-       ProxyPassReverse "http://127.0.0.1:3000/"
-   </Location>
-   ```
-
-   Adjust upstream addresses/ports to your own environment. The key invariant in either config: the `X-WEBAUTH-USER` (or your chosen header name) value is always stripped from the inbound request first, then set only from the `auth_check.php` subrequest's result — a client can never forge it.
-
-   **This Apache example has not been put through the same production debugging pass as the nginx one above** — it only covers the initial iframe load, not a dashboard actually querying data. The same underlying issues almost certainly apply and need an Apache equivalent: forcing the `auth_check.php` subrequest's method to `GET` regardless of the real request's method (`Require method GET` above already does this, but double-check it actually overrides rather than just restricting), rewriting `appSubUrl`/asset paths in the response (`mod_substitute` instead of `sub_filter`), and a websocket-upgrade-capable route for Grafana Live under `/embed/api/live/` and `/api/live/` (`mod_proxy_wstunnel`). Treat it as a starting point to adapt and verify against a real dashboard with data, not a drop-in config.
+   The key invariant of the GLPI-side config: the `X-WEBAUTH-USER` value is always stripped from the inbound request first, then set only from the `auth_check.php` subrequest's result — a client can never forge it.
 
 3. **Configure Grafana** (`grafana.ini`):
 
@@ -434,6 +414,22 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
 
    Unconditionally clearing `X-WEBAUTH-USER` here (`proxy_set_header X-WEBAUTH-USER "";` with nothing else) is **not** a safe alternative — it would also block the legitimate header coming from GLPI's embed flow, since both arrive at this point indistinguishably. The `map` above is what lets the legitimate one through while still rejecting a spoofed one. If you ever regenerate the secret from the plugin's config page, update this value to match — until you do, the proxy stops authenticating anyone (regenerating does **not** affect native Grafana logins, only the proxy path).
 
+   Example for **Apache** (requires `mod_setenvif` and `mod_headers`). It only uses standard Apache directives, but unlike the nginx one it has **not** been tested against a real installation — verify it before relying on it:
+
+   ```apache
+   # On the server that directly fronts your Grafana URL — not GLPI's.
+   <VirtualHost *:443>
+       # ... your existing Grafana virtual host ...
+
+       # Keep X-WEBAUTH-USER only when the shared secret matches; a direct
+       # request lacking it gets the header removed (native login).
+       SetEnvIf X-Glpi-Grafana-Secret "^your-plugin-config-proxy-secret$" GLPI_GRAFANA_TRUSTED
+       RequestHeader unset X-WEBAUTH-USER env=!GLPI_GRAFANA_TRUSTED
+
+       # ... your existing ProxyPass / ProxyPassReverse to Grafana ...
+   </VirtualHost>
+   ```
+
 5. Enable the **Route dashboards through a reverse proxy** checkbox on the config page and save.
 
 ---
@@ -466,6 +462,8 @@ Este plugin es una versión modificada del [plugin de Metabase para GLPI](https:
 
 ### Configuración en GLPI
 
+El plugin tiene su propia página de configuración (**Configuración > Grafana**, o el ícono de engranaje en Configuración > Plugins), organizada en pestañas. Su pestaña **Guía de configuración** recorre toda la puesta en marcha y genera cada bloque de configuración descrito en este README (`grafana.ini`, nginx, el servidor web del lado de Grafana) ya completado con los valores de tu instancia — los ejemplos de abajo son la referencia detrás de esa guía.
+
 En la página de configuración del plugin dentro de GLPI, necesitarás proporcionar la siguiente información:
 
 ![Plugin config page](./docs/screenshots/configPage.png "Plugin config page")
@@ -488,12 +486,12 @@ A continuación, se deben modificar los siguientes parámetros en tu archivo gra
 La mayoría de los parámetros son autoexplicativos, algunas notas:
 - Tener en cuenta que la opción **allow_embedding** no se encuentra en el mismo bloque de configuración que las demás.
 5. **url_login:** Utiliza la URL proporcionada por el plugin en la sección anterior (punto 4).
-6. **parámetro sub:** Debe coincidir con el **nombre de usuario** que ingresaste en la configuración del plugin (punto 2).
+6. **expect_claims:** **No** fijar `"sub"` al usuario del plugin como muestra la captura de arriba — eso solo funciona en modo `legacy`. En modo `per_user` (ver [Modo de autenticación](#modo-de-autenticación-legacy-vs-por-usuario)) cada usuario de GLPI tiene su propio `sub`, así que uno fijo rechaza a todos menos a la cuenta compartida. Usar el emisor y la audiencia en su lugar (ver abajo).
 
-**Claims JWT:** El plugin incluye un claim `aud` (audience) con la URL de Grafana, y un claim `jti` (JWT ID) con un valor aleatorio único por token. Grafana ignora el `aud` a menos que se configure explícitamente; para forzarlo, agregar lo siguiente a la sección `[auth.jwt]` del `grafana.ini`:
+**Claims JWT:** El plugin emite los tokens con `iss` = `glpi_plugin`, un claim `aud` (audience) con la URL de Grafana, un `sub` con el usuario de Grafana, y un claim `jti` (JWT ID) con un valor aleatorio único por token. Grafana ignora `iss`/`aud` a menos que se configuren explícitamente; para forzarlos, poner esto en la sección `[auth.jwt]` del `grafana.ini`:
 
 ```ini
-expect_claims = {"aud": "https://tu-url-de-grafana"}
+expect_claims = {"iss": "glpi_plugin", "aud": "https://tu-url-de-grafana"}
 ```
 
 El claim `jti` no es utilizado actualmente por Grafana y se incluye por compatibilidad futura.
@@ -559,7 +557,7 @@ Desde ahí se puede asignar acceso a paneles individualmente a usuarios, grupos,
 
 ### Rotación de claves
 
-La sección **Acción(es)** de la página de configuración incluye un botón **Rotar las claves de firma ahora**. Al hacer clic se genera un nuevo par de claves RSA y se invalida inmediatamente todo token no utilizado — el `kid` que sirve el endpoint JWKS cambia automáticamente junto con él, así que no hay nada más que configurar del lado de Grafana.
+La pestaña **Diagnóstico y acciones** de la página de configuración incluye un botón **Rotar las claves de firma ahora**. Al hacer clic se genera un nuevo par de claves RSA y se invalida inmediatamente todo token no utilizado — el `kid` que sirve el endpoint JWKS cambia automáticamente junto con él, así que no hay nada más que configurar del lado de Grafana.
 
 La rotación **no** necesariamente termina las sesiones ya establecidas en Grafana: si `enable_login_token` está activo en tu `grafana.ini`, los usuarios que ya intercambiaron su JWT por una cookie de sesión de Grafana siguen funcionando normalmente hasta que esa sesión expire por su cuenta — la rotación solo afecta a los tokens que todavía no se usaron.
 
@@ -597,7 +595,9 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
 
 > **Nota:** El proxy solo cambia cómo llega la identidad a Grafana (vía un header de confianza en vez de un token en la URL) — funciona de forma independiente del modo de autenticación. En modo `legacy`, todos los usuarios siguen siendo la misma cuenta compartida de Grafana por debajo; en modo `per_user`, cada usuario de GLPI es su propia cuenta de Grafana. El proxy se puede combinar con cualquiera de los dos modos.
 
-**Cómo funciona:** nginx/Apache usa una subrequest (`auth_request` / `mod_auth_request`) contra `front/auth_check.php` de GLPI en cada request al panel. Ese endpoint lee la cookie de sesión de GLPI y devuelve `200` con un header `X-Grafana-User` (el nombre de usuario de Grafana con el que autenticar) si el usuario de GLPI tiene sesión iniciada y está cubierto por al menos un permiso de panel, o `401`/`403` en caso contrario. El proxy reenvía ese header a Grafana, que está configurado para confiar en él (`auth.proxy`) en vez de esperar un JWT.
+> **Consejo:** la pestaña **Guía de configuración** de la página de config del plugin (`https://tu-url-de-glpi/plugins/grafana/front/config.php#setup`) genera cada bloque de abajo con tus propios valores (secreto del proxy, embed path, origen de GLPI…) — conviene usarla en vez de adaptar estos ejemplos a mano.
+
+**Cómo funciona:** nginx usa una subrequest (`auth_request`) contra `front/auth_check.php` de GLPI en cada request al panel. Ese endpoint lee la cookie de sesión de GLPI y devuelve `200` con un header `X-Grafana-User` (el nombre de usuario de Grafana con el que autenticar) si el usuario de GLPI tiene sesión iniciada y está cubierto por al menos un permiso de panel, o `401`/`403` en caso contrario. El proxy reenvía ese header a Grafana, que está configurado para confiar en él (`auth.proxy`) en vez de esperar un JWT.
 
 **Pasos de configuración:**
 
@@ -789,37 +789,13 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
 
    **Si hay otro reverse proxy/balanceador delante de este nginx** (un proxy de borde que termina TLS, Nginx Proxy Manager, Cloudflare, un LB de nube, etc. — no la puerta de entrada propia de Grafana, sino algo delante del vhost de GLPI de arriba), asegurarse de que reenvíe los headers `Upgrade`/`Connection` del request sin tocarlos. Algunos de estos (Nginx Proxy Manager en particular) tienen un toggle tipo "confiar en los headers reenviados por el upstream" que, apagado, pisa silenciosamente esos dos headers antes de que lleguen a esta config; el síntoma es un `400 Bad Request` genérico en el websocket de Grafana Live sin ninguna pista de dónde viene, aunque cada `location` de arriba esté bien. Esto no tiene nada que ver con ningún bloque `location` — es una propiedad de lo que sea que esté delante de este nginx, si es que hay algo.
 
-   Ejemplo para **Apache** (requiere `mod_auth_request` y `mod_headers`):
+   **Apache del lado de GLPI:** Apache no tiene un equivalente nativo del `auth_request` de nginx, que es en lo que se apoya todo este modo para preguntarle a GLPI, en cada request, qué usuario tiene sesión:
+   - `mod_lua` no puede hacer subrequests ni tiene cliente HTTP.
+   - `mod_authnz_fcgi` (2.4.10+) es el módulo más parecido — delega la decisión a un "autorizador" FastCGI — pero reenvía el `SCRIPT_FILENAME`, el `REQUEST_URI` y el `REQUEST_METHOD` del request original sin forma de cambiarlos, y solo habla TCP. No puede llamar a `auth_check.php` de GLPI a través de PHP-FPM (y reproduciría el problema de POST/CSRF descrito arriba); necesitaría una aplicación autorizadora aparte, que este plugin no incluye.
 
-   ```apache
-   # Destino de la subrequest, solo interno
-   <Location "/plugins/grafana/front/auth_check.php">
-       Require all granted
-   </Location>
+   Si GLPI está servido por Apache: o se pone nginx delante para la ruta de embed (la config de arriba, reenviando todo lo demás a Apache), o se deja el proxy apagado y se usa el modo con token en la URL. El lado de Grafana (paso 4) sí funciona con Apache.
 
-   # Ruta de embed autenticada — debe coincidir con "Proxy embed path" arriba
-   <Location "/embed/">
-       AuthType None
-       AuthFormProvider none
-
-       # Limpiar cualquier valor que mande el cliente primero, antes de que corra auth_request
-       RequestHeader unset X-WEBAUTH-USER
-
-       AuthRequestHeaderRequire ^X-Grafana-User$
-       AuthRequestFile "https://tu-url-de-glpi/plugins/grafana/front/auth_check.php"
-       Require method GET
-
-       RequestHeader set X-WEBAUTH-USER "%{AUTH_REQUEST_HEADER_X-Grafana-User}e"
-
-       RewriteEngine on
-       RewriteRule ^/embed/(.*)$ /$1 [P]
-       ProxyPassReverse "http://127.0.0.1:3000/"
-   </Location>
-   ```
-
-   Ajustar direcciones/puertos de upstream al entorno propio. El invariante clave en cualquiera de las dos configuraciones: el valor de `X-WEBAUTH-USER` (o el nombre de header elegido) siempre se limpia primero del request entrante, y solo después se setea desde el resultado de la subrequest a `auth_check.php` — un cliente nunca puede falsificarlo.
-
-   **Este ejemplo de Apache no pasó por la misma sesión de debugging en producción que el de nginx de arriba** — solo cubre la carga inicial del iframe, no un dashboard pidiendo datos de verdad. Casi seguro aplican los mismos problemas de fondo, y hace falta su equivalente en Apache: forzar el método de la subrequest a `auth_check.php` a `GET` sin importar el método real del request (`Require method GET` de arriba ya apunta a esto, pero conviene verificar que efectivamente lo pisa y no solo lo restringe), reescribir `appSubUrl`/rutas de assets en la respuesta (`mod_substitute` en vez de `sub_filter`), y una ruta con soporte de upgrade de websocket para Grafana Live bajo `/embed/api/live/` y `/api/live/` (`mod_proxy_wstunnel`). Tratarlo como punto de partida para adaptar y verificar contra un dashboard real con datos, no como config lista para copiar y pegar.
+   El invariante clave de la config del lado de GLPI: el valor de `X-WEBAUTH-USER` siempre se limpia primero del request entrante, y solo después se setea desde el resultado de la subrequest a `auth_check.php` — un cliente nunca puede falsificarlo.
 
 3. **Configurar Grafana** (`grafana.ini`):
 
@@ -869,5 +845,21 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
    ```
 
    Limpiar `X-WEBAUTH-USER` incondicionalmente acá (`proxy_set_header X-WEBAUTH-USER "";` y nada más) **no** es una alternativa segura — también bloquearía el header legítimo que viene del embed de GLPI, porque ambos llegan a este punto de forma indistinguible. El `map` de arriba es lo que deja pasar el legítimo sin dejar de rechazar uno falsificado. Si en algún momento se regenera el secreto desde la página de config del plugin, hay que actualizar este valor para que coincida — hasta que se haga, el proxy deja de autenticar a cualquiera (regenerarlo no afecta los logins nativos de Grafana, solo el camino del proxy).
+
+   Ejemplo para **Apache** (requiere `mod_setenvif` y `mod_headers`). Usa solo directivas estándar de Apache, pero a diferencia del de nginx **no** se probó contra una instalación real — verificarlo antes de confiar en él:
+
+   ```apache
+   # En el servidor que sirve directamente tu URL de Grafana — no el de GLPI.
+   <VirtualHost *:443>
+       # ... tu virtual host existente de Grafana ...
+
+       # Conserva X-WEBAUTH-USER solo si el secreto compartido coincide; a un
+       # request directo sin el secreto se le saca el header (login nativo).
+       SetEnvIf X-Glpi-Grafana-Secret "^tu-proxy-secret-de-la-config-del-plugin$" GLPI_GRAFANA_TRUSTED
+       RequestHeader unset X-WEBAUTH-USER env=!GLPI_GRAFANA_TRUSTED
+
+       # ... tu ProxyPass / ProxyPassReverse existente hacia Grafana ...
+   </VirtualHost>
+   ```
 
 5. Activar el checkbox **Route dashboards through a reverse proxy** en la página de configuración y guardar.

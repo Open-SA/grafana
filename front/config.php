@@ -39,7 +39,9 @@ Html::header(
     Config::getMenuName(),
     $_SERVER['PHP_SELF'],
     'config',
-    'config',
+    // Menu entry key registered via MENU_TOADD (Html lowercases it) — 'config'
+    // would highlight core's own "General" entry instead.
+    Config::class,
     'grafana_config',
 );
 

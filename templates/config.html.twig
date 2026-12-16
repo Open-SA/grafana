@@ -45,6 +45,9 @@
  #   dashboards_url  string       URL of front/dashboards.php
  #   rights_url      string       URL of front/rights.php
  #   auth_modes      array        value => translated label, for the auth_mode select
+ #   setup           array        SetupGuide::getContext(), for the setup guide tab
+ #   crontasks_url   string       Setup > Automatic actions
+ #   log_dir         string       GLPI_LOG_DIR
  # -------------------------------------------------------------------------
  #}
 
@@ -114,7 +117,7 @@
         <input type="hidden" name="config_context" value="plugin:grafana">
     </form>
 
-    <ul class="nav nav-tabs mt-4" role="tablist">
+    <ul class="nav nav-tabs mt-4" role="tablist" id="grafana-config-tabs">
         <li class="nav-item" role="presentation">
             <button class="nav-link active" id="grafana-tab-connection-btn" data-bs-toggle="tab"
                     data-bs-target="#grafana-tab-connection" type="button" role="tab">
@@ -143,6 +146,12 @@
             <button class="nav-link" id="grafana-tab-variables-btn" data-bs-toggle="tab"
                     data-bs-target="#grafana-tab-variables" type="button" role="tab">
                 <i class="ti ti-variable me-1"></i>{{ __('Context variables', 'grafana') }}
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="grafana-tab-setup-btn" data-bs-toggle="tab"
+                    data-bs-target="#grafana-tab-setup" type="button" role="tab">
+                <i class="ti ti-list-check me-1"></i>{{ __('Setup guide', 'grafana') }}
             </button>
         </li>
         <li class="nav-item" role="presentation">
@@ -389,6 +398,11 @@
                     </button>
                 </div>
             </form>
+        </div>
+
+        {# ── Setup guide (no form: nothing here is submitted) ──────────── #}
+        <div class="tab-pane fade" id="grafana-tab-setup" role="tabpanel">
+            {{ include('@grafana/setup/guide.html.twig') }}
         </div>
 
         {# ── Diagnostics and actions ──────────────────────────────────── #}

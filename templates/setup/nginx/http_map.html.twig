@@ -1,0 +1,6 @@
+# In the http {} block of nginx.conf — skip if another site already defines it.
+# Needed by every websocket location below (Grafana Live).
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}

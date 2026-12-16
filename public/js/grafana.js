@@ -109,18 +109,21 @@ $(function() {
    });
 
    // Generic copy-to-clipboard button: any element with this class copies
-   // the value of the input named by its data-copy-target into the
-   // clipboard (used by both the JWKS URL and the proxy shared secret
-   // fields — adding a third read-only+copy field needs no JS changes).
+   // the element named by its data-copy-target into the clipboard — an
+   // input's value (JWKS URL, proxy shared secret) or any other element's
+   // visible text (the setup guide's generated config blocks).
    $(document).on('click', '.grafana-copy-clipboard', function() {
-      var button = this;
-      var input  = document.getElementById(button.dataset.copyTarget);
-      var text   = button.querySelector('.grafana-copy-text');
-      var icon   = button.querySelector('.grafana-copy-icon');
+      var button  = this;
+      var input   = document.getElementById(button.dataset.copyTarget);
+      var isInput = input.tagName === 'INPUT' || input.tagName === 'TEXTAREA';
+      var text    = button.querySelector('.grafana-copy-text');
+      var icon    = button.querySelector('.grafana-copy-icon');
 
-      navigator.clipboard.writeText(input.value)
+      navigator.clipboard.writeText(isInput ? input.value : input.innerText)
          .then(() => {
-            input.select();
+            if (isInput) {
+               input.select();
+            }
 
             var copied_text = document.getElementById("translated_copied").value;
             var copy_text   = document.getElementById("translated_copy").value;
@@ -133,7 +136,9 @@ $(function() {
                text.innerText = copy_text;
                icon.className = "ti ti-clipboard";
                button.classList.remove("btn-success");
-               input.blur();
+               if (isInput) {
+                  input.blur();
+               }
             }, 4000);
 
          })
@@ -144,5 +149,163 @@ $(function() {
          });
    });
 
+   // Setup guide tab (templates/setup/guide.html.twig): every variant is
+   // rendered server-side, this only shows the one matching the selectors
+   // and fills the <grafana-upstream>/<php-fpm> placeholders from inputs
+   // that are never submitted. Values only reach the page as textContent.
+   var SETUP_INPUT_PATTERNS = {
+      'grafana-upstream': /^https?:\/\/(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::(\d{1,5}))?$/i,
+      'php-fpm': /^(?:unix:\/[A-Za-z0-9._\/@-]+|(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\]):(\d{1,5}))$/
+   };
 
+   function grafanaSetupIsValid(key, value) {
+      var match = SETUP_INPUT_PATTERNS[key].exec(value);
+      if (!match || value.indexOf('..') !== -1) {
+         return false;
+      }
+      var port = match[1];
+      return port === undefined || (Number(port) >= 1 && Number(port) <= 65535);
+   }
+
+   function grafanaSetupRefresh() {
+      var guide = document.querySelector('.grafana-setup-guide');
+      if (!guide) {
+         return;
+      }
+      var state = {};
+      guide.querySelectorAll('[data-setup-toggle]').forEach(function(select) {
+         state[select.dataset.setupToggle] = select.value;
+      });
+      guide.querySelectorAll('[data-setup-show]').forEach(function(element) {
+         var visible = element.dataset.setupShow.split(/\s+/).every(function(condition) {
+            var parts = condition.split(':');
+            return state[parts[0]] === parts[1];
+         });
+         element.classList.toggle('d-none', !visible);
+      });
+   }
+
+   function grafanaSetupFill(input) {
+      var key   = input.dataset.setupInputSource;
+      var value = input.value.trim().replace(/\/+$/, '');
+      var valid = value !== '' && grafanaSetupIsValid(key, value);
+
+      input.classList.toggle('is-invalid', value !== '' && !valid);
+      document.querySelectorAll('[data-setup-input="' + key + '"]').forEach(function(placeholder) {
+         placeholder.textContent = valid ? value : '<' + key + '>';
+         placeholder.classList.toggle('grafana-setup-ph-filled', valid);
+      });
+   }
+
+   // Config page tabs: reopen the active tab after the reload that follows
+   // every save (Html::back() redirects to the referer, which never carries
+   // the #fragment), and let a "#<tab>" link (e.g. config.php#setup) open
+   // a given tab. Tab names are the pane ids without "grafana-tab-".
+   var TAB_STORAGE_KEY = 'grafana_config_active_tab';
+   var configTabs      = document.getElementById('grafana-config-tabs');
+   var configPage      = configTabs ? configTabs.closest('.grafana_config') : null;
+
+   function grafanaSessionGet(key) {
+      try { return sessionStorage.getItem(key); } catch (e) { return null; }
+   }
+
+   function grafanaSessionSet(key, value) {
+      try {
+         if (value === null) {
+            sessionStorage.removeItem(key);
+         } else {
+            sessionStorage.setItem(key, value);
+         }
+      } catch (e) {}
+   }
+
+   if (configPage) {
+      var tabToOpen = window.location.hash.replace(/^#/, '') || grafanaSessionGet(TAB_STORAGE_KEY);
+      grafanaSessionSet(TAB_STORAGE_KEY, null);
+      if (tabToOpen && /^[a-z]+$/.test(tabToOpen)) {
+         var tabButton = configTabs.querySelector('[data-bs-target="#grafana-tab-' + tabToOpen + '"]');
+         if (tabButton) {
+            bootstrap.Tab.getOrCreateInstance(tabButton).show();
+         }
+      }
+
+      // A non-id hash: "#grafana-tab-setup" would make the browser scroll to it.
+      configTabs.addEventListener('shown.bs.tab', function(event) {
+         history.replaceState(null, '', '#' + event.target.dataset.bsTarget.replace('#grafana-tab-', ''));
+      });
+
+      // Bubbles up after the form's own inline onsubmit, so a cancelled
+      // confirm() (rotate keys/secret) is already defaultPrevented here.
+      configPage.addEventListener('submit', function(event) {
+         var active = configTabs.querySelector('.nav-link.active');
+         if (!event.defaultPrevented && active) {
+            grafanaSessionSet(TAB_STORAGE_KEY, active.dataset.bsTarget.replace('#grafana-tab-', ''));
+         }
+      });
+   }
+
+   // The guide's web server selectors and address inputs are remembered in
+   // this browser (localStorage), never sent to GLPI. The "with/without
+   // proxy" selector is deliberately left out: it defaults to what the
+   // plugin config currently uses, and a remembered value could show the
+   // guide for the mode the instance is no longer in.
+   var SETUP_STORAGE_KEY = 'grafana_setup_guide';
+
+   function grafanaSetupFields() {
+      return document.querySelectorAll(
+         '.grafana-setup-guide [data-setup-toggle]:not([data-setup-toggle="mode"]), .grafana-setup-guide [data-setup-input-source]'
+      );
+   }
+
+   function grafanaSetupFieldKey(field) {
+      return field.dataset.setupToggle || field.dataset.setupInputSource;
+   }
+
+   function grafanaSetupSave() {
+      var values = {};
+      grafanaSetupFields().forEach(function(field) {
+         values[grafanaSetupFieldKey(field)] = field.value;
+      });
+      try { localStorage.setItem(SETUP_STORAGE_KEY, JSON.stringify(values)); } catch (e) {}
+   }
+
+   function grafanaSetupRestore() {
+      var values = {};
+      try { values = JSON.parse(localStorage.getItem(SETUP_STORAGE_KEY)) || {}; } catch (e) {}
+
+      grafanaSetupFields().forEach(function(field) {
+         var value = values[grafanaSetupFieldKey(field)];
+         if (typeof value !== 'string') {
+            return;
+         }
+         // A select only takes a value it actually offers.
+         if (field.tagName === 'SELECT' && !field.querySelector('option[value="' + CSS.escape(value) + '"]')) {
+            return;
+         }
+         field.value = value;
+      });
+   }
+
+   $(document).on('change', '[data-setup-toggle]', function() {
+      grafanaSetupRefresh();
+      grafanaSetupSave();
+   });
+   $(document).on('input', '[data-setup-input-source]', function() {
+      grafanaSetupFill(this);
+      grafanaSetupSave();
+   });
+   $(document).on('click', '#grafana_setup_forget', function() {
+      try { localStorage.removeItem(SETUP_STORAGE_KEY); } catch (e) {}
+      grafanaSetupFields().forEach(function(field) {
+         field.value = field.tagName === 'SELECT' ? field.options[0].value : '';
+      });
+      document.querySelectorAll('[data-setup-input-source]').forEach(grafanaSetupFill);
+      grafanaSetupRefresh();
+   });
+
+   if (document.querySelector('.grafana-setup-guide')) {
+      grafanaSetupRestore();
+      document.querySelectorAll('[data-setup-input-source]').forEach(grafanaSetupFill);
+      grafanaSetupRefresh();
+   }
 });
