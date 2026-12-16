@@ -31,7 +31,7 @@
  # ajax/diagnostics.php and inserted as-is into the config page.
  #
  # Variables:
- #   results        list       Diagnostics::run() results (id, group, label, status, detail)
+ #   results        list       Diagnostics::run() results (id, group, label, status, detail, hint)
  #   groups         array      group => translated title, in display order
  #   status_labels  array      status => translated label
  #   checked_at     string     When the checks ran
@@ -75,10 +75,24 @@
                             {% if row.detail %}
                                 <div class="text-muted">{{ row.detail }}</div>
                             {% endif %}
+                            {% if row.hint %}
+                                <div class="mt-1">
+                                    <i class="ti ti-bulb text-warning" aria-hidden="true"></i>
+                                    {{ row.hint }}
+                                </div>
+                            {% endif %}
                         </div>
                     </li>
                 {% endfor %}
             </ul>
+            {# Not when the settings couldn't even be read (settings_read). #}
+            {% if group == 'settings' and rows|filter(r => r.status in ['error', 'warning'] and r.id != 'settings_read')|length %}
+                <div class="alert alert-info mt-2 mb-0">
+                    <i class="ti ti-bulb" aria-hidden="true"></i>
+                    {{ __('These are the settings Grafana is actually running with. If grafana.ini already looks right: Grafana may not have been restarted since, it may be reading another grafana.ini (see the --config of its service), or a GF_<SECTION>_<KEY> environment variable may be overriding it (common in Docker).', 'grafana') }}
+                    <a href="#setup" data-grafana-open-tab="setup">{{ __('Open the Setup guide', 'grafana') }}</a>
+                </div>
+            {% endif %}
         {% endif %}
     {% endfor %}
 </div>

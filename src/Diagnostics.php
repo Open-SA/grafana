@@ -41,7 +41,9 @@ use Glpi\Application\View\TemplateRenderer;
  * run() gathers the data; every check*() method is a pure function of it,
  * so the rules can be unit tested without a Grafana instance.
  *
- * Each result: id (stable, for tests/JS), group, label, status, detail.
+ * Each result: id (stable, for tests/JS), group, label, status, detail
+ * (what was found) and hint (what to check — only where the detail alone
+ * doesn't already say how to fix it).
  */
 final class Diagnostics
 {
@@ -89,7 +91,7 @@ final class Diagnostics
     /**
      * The HTML fragment the Diagnostics tab shows (ajax/diagnostics.php).
      *
-     * @param list<array{id: string, group: string, label: string, status: string, detail: ?string}> $results
+     * @param list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}> $results
      */
     public static function render(array $results, ?string $checkedAt = null): string
     {
@@ -102,7 +104,7 @@ final class Diagnostics
     }
 
     /**
-     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
      */
     public static function run(): array
     {
@@ -120,23 +122,35 @@ final class Diagnostics
 
         $client    = new APIClient();
         $user      = $client->getCurrentUser();
-        $userError = $user === false ? self::errorMessage($client->getLastError()) : null;
+        $userError = $user === false ? $client->getLastError() : [];
         $user      = $user === false ? null : $user;
 
         $settings      = null;
-        $settingsError = null;
+        $settingsError = [];
         if (!empty($user['isGrafanaAdmin'])) {
             $settings = $client->getAdminSettings();
             if ($settings === false) {
-                $settingsError = self::errorMessage($client->getLastError());
+                $settingsError = $client->getLastError();
                 $settings      = null;
             }
         }
 
         return array_merge(
             $results,
-            self::checkGrafanaAccount($config, $user, $userError),
-            self::checkGrafanaSettings($config, $user, $settings, $settingsError, $jwksUrl),
+            self::checkGrafanaAccount(
+                $config,
+                $user,
+                $user === null ? self::errorMessage($userError) : null,
+                self::apiErrorHint($userError),
+            ),
+            self::checkGrafanaSettings(
+                $config,
+                $user,
+                $settings,
+                $settings === null && $settingsError !== [] ? self::errorMessage($settingsError) : null,
+                $jwksUrl,
+                self::apiErrorHint($settingsError),
+            ),
         );
     }
 
@@ -144,7 +158,7 @@ final class Diagnostics
      * @param array<string, mixed>       $config
      * @param array<string, mixed>|null  $cronTask syncpermissions' glpi_crontasks row, null if not registered
      *
-     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
      */
     public static function checkGlpiSide(array $config, string $proxySecret, ?array $cronTask): array
     {
@@ -230,7 +244,7 @@ final class Diagnostics
     /**
      * @param array<string, mixed>|null $cronTask
      *
-     * @return array{id: string, group: string, label: string, status: string, detail: ?string}
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}
      */
     public static function checkSyncCronTask(?array $cronTask): array
     {
@@ -263,7 +277,10 @@ final class Diagnostics
                 self::GROUP_GLPI,
                 $label,
                 self::WARNING,
-                __('Enabled but it has never run: check that GLPI\'s cron is configured on this server.', 'grafana'),
+                __('Enabled but it has never run.', 'grafana'),
+                (int) ($cronTask['mode'] ?? CronTask::MODE_EXTERNAL) === CronTask::MODE_INTERNAL
+                    ? __('It is in "GLPI" mode, which only runs while someone is using GLPI. Prefer "CLI" mode, with the system cron calling GLPI\'s cron.php every minute.', 'grafana')
+                    : __('It is in "CLI" mode: check that the system cron of the GLPI server calls GLPI\'s cron.php every minute, as the web server user.', 'grafana'),
             );
         }
 
@@ -280,9 +297,9 @@ final class Diagnostics
      * @param array<string, mixed>      $config
      * @param array<string, mixed>|null $user  GET /api/user, null if it failed
      *
-     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
      */
-    public static function checkGrafanaAccount(array $config, ?array $user, ?string $error): array
+    public static function checkGrafanaAccount(array $config, ?array $user, ?string $error, ?string $hint = null): array
     {
         $g       = self::GROUP_ACCOUNT;
         $results = [];
@@ -294,6 +311,7 @@ final class Diagnostics
                 __('Login to the Grafana API', 'grafana'),
                 self::ERROR,
                 $error ?? __('Unknown error.', 'grafana'),
+                $hint,
             );
         } else {
             $results[] = self::result(
@@ -318,6 +336,7 @@ final class Diagnostics
                     $label,
                     self::ERROR,
                     __('The dedicated user is not a Grafana Admin: it cannot create accounts nor set dashboard permissions for GLPI users.', 'grafana'),
+                    __('In Grafana, as an admin: Administration > Users and access > Users > the dedicated user > Grafana Admin: Yes.', 'grafana'),
                 );
             }
         }
@@ -333,10 +352,16 @@ final class Diagnostics
      * @param array<string, mixed>|null                  $user     GET /api/user, null if it failed
      * @param array<string, array<string, string>>|null  $settings GET /api/admin/settings, null if not read
      *
-     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
      */
-    public static function checkGrafanaSettings(array $config, ?array $user, ?array $settings, ?string $error, string $jwksUrl): array
-    {
+    public static function checkGrafanaSettings(
+        array $config,
+        ?array $user,
+        ?array $settings,
+        ?string $error,
+        string $jwksUrl,
+        ?string $hint = null,
+    ): array {
         $g     = self::GROUP_SETTINGS;
         $label = __('Grafana settings', 'grafana');
 
@@ -350,7 +375,8 @@ final class Diagnostics
                 $g,
                 $label,
                 self::SKIPPED,
-                __('Reading Grafana\'s settings requires the dedicated user to be a Grafana Admin. Check grafana.ini by hand against the Setup guide.', 'grafana'),
+                __('Reading Grafana\'s settings requires the dedicated user to be a Grafana Admin.', 'grafana'),
+                __('Compare grafana.ini by hand with the blocks in the Setup guide tab.', 'grafana'),
             )];
         }
 
@@ -361,6 +387,7 @@ final class Diagnostics
                 $label,
                 self::WARNING,
                 $error ?? __('Unknown error.', 'grafana'),
+                $hint,
             )];
         }
 
@@ -389,7 +416,7 @@ final class Diagnostics
      * @param array<string, array<string, string>> $settings
      * @param array<string, mixed>                 $context  SetupGuide::getContext()
      *
-     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
      */
     private static function checkProxySettings(array $settings, array $context): array
     {
@@ -464,7 +491,7 @@ final class Diagnostics
      * @param array<string, array<string, string>> $settings
      * @param array<string, mixed>                 $context
      *
-     * @return array{id: string, group: string, label: string, status: string, detail: ?string}
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}
      */
     private static function checkLiveOrigins(array $settings, array $context): array
     {
@@ -513,7 +540,7 @@ final class Diagnostics
      * @param array<string, array<string, string>> $settings
      * @param array<string, mixed>                 $context
      *
-     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
      */
     private static function checkJwtSettings(array $settings, array $context): array
     {
@@ -546,11 +573,11 @@ final class Diagnostics
             [
                 'url_login'          => __('Must be true: the plugin passes the token as the auth_token URL parameter.', 'grafana'),
                 'enable_login_token' => __('Must be true, or Grafana does not keep the session the token opened and the dashboard\'s panels fail to load.', 'grafana'),
-            ] as $key => $hint
+            ] as $key => $detail
         ) {
             $results[] = self::isTrue($settings, 'auth.jwt', $key)
                 ? self::result('jwt_' . $key, $g, '[auth.jwt] ' . $key, self::OK)
-                : self::result('jwt_' . $key, $g, '[auth.jwt] ' . $key, self::ERROR, $hint);
+                : self::result('jwt_' . $key, $g, '[auth.jwt] ' . $key, self::ERROR, $detail);
         }
 
         $usernameClaim = self::setting($settings, 'auth.jwt', 'username_claim');
@@ -572,7 +599,7 @@ final class Diagnostics
     /**
      * @param array<string, mixed> $context
      *
-     * @return array{id: string, group: string, label: string, status: string, detail: ?string}
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}
      */
     private static function checkExpectClaims(string $raw, array $context): array
     {
@@ -642,6 +669,51 @@ final class Diagnostics
     }
 
     /**
+     * "Probably this": what to check for a failed Grafana API call, from
+     * cURL's error number or the HTTP status. Null when nothing more useful
+     * than the raw error can be said.
+     *
+     * @param array<string, mixed> $lastError APIClient::getLastError()
+     */
+    public static function apiErrorHint(array $lastError): ?string
+    {
+        if ($lastError === []) {
+            return null;
+        }
+
+        if (($lastError['reason'] ?? null) === 'url_not_allowed') {
+            return __('GLPI only contacts URLs matching GLPI_SERVERSIDE_URL_ALLOWLIST. Its default rejects an explicit port (eg. :3000) and credentials in the URL: put Grafana behind the standard port, or extend the allow-list in config/local_define.php.', 'grafana');
+        }
+
+        $curlHints = [
+            6  => __('The GLPI server cannot resolve Grafana\'s host name: check the Grafana URL for typos, and the DNS the GLPI server uses (not your computer\'s).', 'grafana'),
+            7  => __('Nothing accepts connections at that address and port: check that Grafana is running, the port in the Grafana URL, and firewalls between the GLPI server and Grafana.', 'grafana'),
+            28 => __('Grafana did not answer in time: usually a firewall silently dropping the connection between the GLPI server and Grafana, or the wrong address.', 'grafana'),
+        ];
+        $tlsErrnos = [35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91];
+
+        $errno = (int) ($lastError['curl_errno'] ?? 0);
+        if (isset($curlHints[$errno])) {
+            return $curlHints[$errno];
+        }
+        if (in_array($errno, $tlsErrnos, true)) {
+            return __('The HTTPS connection failed: the GLPI server most likely does not trust Grafana\'s certificate (self-signed, internal CA, or incomplete chain). Install the CA on the GLPI server, or fix the certificate chain Grafana\'s web server sends.', 'grafana');
+        }
+
+        $code = (int) ($lastError['http_code'] ?? 0);
+
+        return match (true) {
+            $code === 401 => __('Grafana rejected the user or password: type the password again in the Connection tab (it is never shown, so an outdated one may be saved), check that the user exists and is not disabled, and that grafana.ini does not set [auth.basic] enabled = false.', 'grafana'),
+            $code === 403 => __('The user logged in but is not allowed to make this call.', 'grafana'),
+            $code === 404 => __('Grafana\'s API is not at that address: the Grafana URL must be Grafana\'s base URL (including its sub-path, if it is served from one), not a dashboard or /api URL.', 'grafana'),
+            $code >= 300 && $code < 400 => __('The Grafana URL answers with a redirect (to https, another host, or a login/SSO page): use the address Grafana answers on directly.', 'grafana'),
+            $code >= 500 => __('A server error: Grafana itself, or a proxy/load balancer in front of it that cannot reach Grafana. Check Grafana\'s logs and that proxy\'s.', 'grafana'),
+            $code >= 200 && $code < 300 => __('Something other than Grafana\'s API answered (an SSO login page, a firewall, a web server\'s default page): check that the Grafana URL points at Grafana itself.', 'grafana'),
+            default => null,
+        };
+    }
+
+    /**
      * @param array<string, mixed> $lastError APIClient::getLastError()
      */
     private static function errorMessage(array $lastError): string
@@ -666,16 +738,23 @@ final class Diagnostics
     }
 
     /**
-     * @return array{id: string, group: string, label: string, status: string, detail: ?string}
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}
      */
-    private static function result(string $id, string $group, string $label, string $status, ?string $detail = null): array
-    {
+    private static function result(
+        string $id,
+        string $group,
+        string $label,
+        string $status,
+        ?string $detail = null,
+        ?string $hint = null,
+    ): array {
         return [
             'id'     => $id,
             'group'  => $group,
             'label'  => $label,
             'status' => $status,
             'detail' => $detail,
+            'hint'   => $hint,
         ];
     }
 }

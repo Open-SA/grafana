@@ -338,6 +338,62 @@ final class DiagnosticsTest extends TestCase
         ));
     }
 
+    public function testApiErrorHints(): void
+    {
+        $this->assertNull(Diagnostics::apiErrorHint([]));
+        $this->assertNull(Diagnostics::apiErrorHint(['exception' => 'something odd']));
+
+        $hints = [
+            'GLPI_SERVERSIDE_URL_ALLOWLIST' => ['reason' => 'url_not_allowed'],
+            'resolve'                       => ['curl_errno' => 6],
+            'accepts connections'           => ['curl_errno' => 7],
+            'did not answer in time'        => ['curl_errno' => 28],
+            'certificate'                   => ['curl_errno' => 60],
+            '[auth.basic]'                  => ['curl_errno' => 0, 'http_code' => 401],
+            'base URL'                      => ['http_code' => 404],
+            'redirect'                      => ['http_code' => 302],
+            'proxy/load balancer'           => ['http_code' => 502],
+            'SSO login page'                => ['http_code' => 200],
+        ];
+        foreach ($hints as $expected => $lastError) {
+            $this->assertStringContainsString($expected, (string) Diagnostics::apiErrorHint($lastError), json_encode($lastError));
+        }
+
+        // The hint reaches the login result.
+        $failed = Diagnostics::checkGrafanaAccount(self::config(), null, 'Unauthorized', 'Check the password.');
+        $this->assertSame('Check the password.', array_column($failed, 'hint', 'id')['api_login']);
+    }
+
+    public function testCronNeverRunHintDependsOnMode(): void
+    {
+        $internal = Diagnostics::checkSyncCronTask(self::cron(['lastrun' => null, 'mode' => CronTask::MODE_INTERNAL]));
+        $external = Diagnostics::checkSyncCronTask(self::cron(['lastrun' => null, 'mode' => CronTask::MODE_EXTERNAL]));
+
+        $this->assertStringContainsString('"GLPI" mode', (string) $internal['hint']);
+        $this->assertStringContainsString('system cron', (string) $external['hint']);
+    }
+
+    public function testRenderedHints(): void
+    {
+        $broken = Diagnostics::checkGrafanaSettings(self::config(), self::admin(), self::proxySettings([
+            'security' => ['allow_embedding' => 'false'],
+        ]), null, self::JWKS);
+        $html = Diagnostics::render(array_merge(
+            Diagnostics::checkGrafanaAccount(self::config(), null, 'Unauthorized', 'Type the <password> again.'),
+            $broken,
+        ));
+
+        $this->assertStringContainsString('ti-bulb', $html);
+        $this->assertStringContainsString('Type the &lt;password&gt; again.', $html);
+        // Settings problems point to the usual "grafana.ini looks right" causes.
+        $this->assertStringContainsString('GF_&lt;SECTION&gt;_&lt;KEY&gt;', $html);
+        $this->assertStringContainsString('data-grafana-open-tab="setup"', $html);
+
+        // …but not when the settings couldn't be read at all.
+        $unread = Diagnostics::render(Diagnostics::checkGrafanaSettings(self::config(), self::admin(), null, '403 Forbidden', self::JWKS));
+        $this->assertStringNotContainsString('GF_&lt;SECTION&gt;', $unread);
+    }
+
     public function testExpectClaims(): void
     {
         $check = static fn(string $claims, string $mode = 'per_user'): string => self::statuses(

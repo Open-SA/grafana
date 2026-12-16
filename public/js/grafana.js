@@ -278,6 +278,17 @@ $(function() {
          });
    }
 
+   // Links from one config tab to another (eg. a diagnostics hint pointing
+   // to the Setup guide): a plain #hash link would not switch tabs.
+   $(document).on('click', '[data-grafana-open-tab]', function(event) {
+      var target = document.querySelector('#grafana-config-tabs [data-bs-target="#grafana-tab-' + this.dataset.grafanaOpenTab + '"]');
+      if (target) {
+         event.preventDefault();
+         bootstrap.Tab.getOrCreateInstance(target).show();
+         target.scrollIntoView({block: 'nearest'});
+      }
+   });
+
    if (diagnostics && diagnosticsTabBtn) {
       diagnosticsTabBtn.addEventListener('shown.bs.tab', function() {
          if (!diagnosticsRan) {

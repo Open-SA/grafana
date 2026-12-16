@@ -231,6 +231,7 @@ class APIClient extends CommonGLPI
             $this->last_error = [
                 'title'     => 'Grafana API error',
                 'exception' => __('Configured Grafana URL is not allowed by the URL allow-list.', 'grafana'),
+                'reason'    => 'url_not_allowed',
             ];
             PluginLog::error(sprintf('%s %s rejected: %s', $method, $resource, $this->last_error['exception']));
 
@@ -256,12 +257,19 @@ class APIClient extends CommonGLPI
                 'params'    => $safe_params,
             ];
 
+            // cURL's error number (6 = DNS, 7 = refused, 28 = timeout, 60 =
+            // untrusted certificate…) — what Diagnostics turns into a hint.
+            if ($e instanceof RequestException || $e instanceof ConnectException) {
+                $this->last_error['curl_errno'] = $e->getHandlerContext()['errno'] ?? null;
+            }
+
             if ($e instanceof RequestException) {
                 $this->last_error['request'] = Message::toString(self::withoutHeaders($e->getRequest()));
 
                 if ($e->hasResponse()) {
                     $response                     = $e->getResponse();
-                    $this->last_error['response'] = Message::toString(self::withoutHeaders($response));
+                    $this->last_error['response']  = Message::toString(self::withoutHeaders($response));
+                    $this->last_error['http_code'] = $response->getStatusCode();
 
                     // session with grafana ko, unset our token
                     if ($response->getStatusCode() == 401) {
@@ -301,6 +309,8 @@ class APIClient extends CommonGLPI
                 'title'     => 'Grafana API error',
                 'exception' => 'Response is not valid JSON — possible proxy or authentication page intercepting the request',
                 'response'  => substr($json, 0, 500),
+                // A 3xx lands here too: redirects aren't followed.
+                'http_code' => $http_code,
             ];
             PluginLog::error(sprintf('%s %s failed: %s', $method, $resource, $this->last_error['exception']));
 
