@@ -127,6 +127,7 @@ final class DiagnosticsTest extends TestCase
     {
         $this->assertSame([
             'connection_config' => Diagnostics::OK,
+            'proxy_mode'        => Diagnostics::OK,
             'proxy_secret'      => Diagnostics::OK,
             'proxy_base_url'    => Diagnostics::OK,
             'proxy_embed_path'  => Diagnostics::OK,
@@ -166,7 +167,15 @@ final class DiagnosticsTest extends TestCase
             null,
         ));
 
-        $this->assertSame(['connection_config' => Diagnostics::OK, 'proxy_disabled' => Diagnostics::INFO], $statuses);
+        // Every check still shows up, saying it doesn't apply.
+        $this->assertSame([
+            'connection_config' => Diagnostics::OK,
+            'proxy_mode'        => Diagnostics::INFO,
+            'proxy_secret'      => Diagnostics::NOT_APPLICABLE,
+            'proxy_base_url'    => Diagnostics::NOT_APPLICABLE,
+            'proxy_embed_path'  => Diagnostics::NOT_APPLICABLE,
+            'sync_crontask'     => Diagnostics::NOT_APPLICABLE,
+        ], $statuses);
     }
 
     public function testSyncCronTaskStates(): void
@@ -194,9 +203,24 @@ final class DiagnosticsTest extends TestCase
 
         // Legacy mode doesn't need Grafana Admin at all.
         $this->assertSame(
-            ['api_login' => Diagnostics::OK],
+            ['api_login' => Diagnostics::OK, 'grafana_admin' => Diagnostics::NOT_APPLICABLE],
             self::statuses(Diagnostics::checkGrafanaAccount(self::config(['auth_mode' => 'legacy']), $notAdmin, null)),
         );
+    }
+
+    public function testEveryGrafanaCheckShowsUpWithoutConnection(): void
+    {
+        $perUser = Diagnostics::checksWithoutConnection(self::config());
+        $this->assertSame([
+            'api_login'           => Diagnostics::SKIPPED,
+            'grafana_admin'       => Diagnostics::SKIPPED,
+            'settings_read'       => Diagnostics::SKIPPED,
+            'forged_proxy_header' => Diagnostics::SKIPPED,
+        ], self::statuses($perUser));
+        $this->assertStringContainsString('Connection tab', self::detail($perUser, 'forged_proxy_header'));
+
+        $legacy = self::statuses(Diagnostics::checksWithoutConnection(self::config(['auth_mode' => 'legacy'])));
+        $this->assertSame(Diagnostics::NOT_APPLICABLE, $legacy['grafana_admin']);
     }
 
     public function testSettingsAreSkippedWithoutGrafanaAdmin(): void
@@ -227,6 +251,7 @@ final class DiagnosticsTest extends TestCase
             'proxy_auto_sign_up'    => Diagnostics::OK,
             'proxy_whitelist'       => Diagnostics::OK,
             'live_allowed_origins'  => Diagnostics::OK,
+            'jwt_settings'          => Diagnostics::NOT_APPLICABLE,
         ], $statuses);
     }
 
@@ -245,11 +270,17 @@ final class DiagnosticsTest extends TestCase
         $this->assertSame(Diagnostics::WARNING, $statuses['proxy_whitelist']);
         $this->assertSame(Diagnostics::ERROR, $statuses['live_allowed_origins']);
 
-        // With [auth.proxy] off nothing else in that section is worth reporting.
+        // With [auth.proxy] off the rest of that section waits ([live] doesn't depend on it).
         $off = self::statuses(Diagnostics::checkGrafanaSettings(self::config(), self::admin(), self::proxySettings([
             'auth.proxy' => ['enabled' => 'false'],
         ]), null, self::JWKS));
-        $this->assertSame(['allow_embedding' => Diagnostics::OK, 'proxy_enabled' => Diagnostics::ERROR], $off);
+        $this->assertSame([
+            'allow_embedding'      => Diagnostics::OK,
+            'proxy_enabled'        => Diagnostics::ERROR,
+            'proxy_other'          => Diagnostics::SKIPPED,
+            'live_allowed_origins' => Diagnostics::OK,
+            'jwt_settings'         => Diagnostics::NOT_APPLICABLE,
+        ], $off);
     }
 
     public function testLiveAllowedOrigins(): void
@@ -284,6 +315,7 @@ final class DiagnosticsTest extends TestCase
             'jwt_enable_login_token'  => Diagnostics::OK,
             'jwt_username_claim'      => Diagnostics::OK,
             'jwt_expect_claims'       => Diagnostics::OK,
+            'proxy_settings'          => Diagnostics::NOT_APPLICABLE,
         ], $statuses);
     }
 
@@ -306,7 +338,12 @@ final class DiagnosticsTest extends TestCase
         $off = self::statuses(Diagnostics::checkGrafanaSettings(self::config(['proxy_enabled' => 0]), self::admin(), self::jwtSettings([
             'auth.jwt' => ['enabled' => 'false'],
         ]), null, self::JWKS));
-        $this->assertSame(['allow_embedding' => Diagnostics::OK, 'jwt_enabled' => Diagnostics::ERROR], $off);
+        $this->assertSame([
+            'allow_embedding' => Diagnostics::OK,
+            'jwt_enabled'     => Diagnostics::ERROR,
+            'jwt_other'       => Diagnostics::SKIPPED,
+            'proxy_settings'  => Diagnostics::NOT_APPLICABLE,
+        ], $off);
     }
 
     public function testRenderedFragment(): void

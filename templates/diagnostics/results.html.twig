@@ -43,6 +43,7 @@
     'warning': 'ti-alert-triangle text-warning',
     'error':   'ti-circle-x text-danger',
     'skipped': 'ti-circle-dashed text-muted',
+    'na':      'ti-circle-minus text-muted',
 } %}
 {% set errors   = results|filter(r => r.status == 'error')|length %}
 {% set warnings = results|filter(r => r.status == 'warning')|length %}
@@ -71,7 +72,7 @@
                         <i class="ti {{ icons[row.status] ?? icons.skipped }} fs-2" aria-hidden="true"></i>
                         <div>
                             <span class="visually-hidden">{{ status_labels[row.status] ?? row.status }}:</span>
-                            <strong>{{ row.label }}</strong>
+                            <strong class="{{ row.status in ['na', 'skipped'] ? 'text-muted' }}">{{ row.label }}</strong>
                             {% if row.detail %}
                                 <div class="text-muted">{{ row.detail }}</div>
                             {% endif %}

@@ -44,6 +44,10 @@ use Glpi\Application\View\TemplateRenderer;
  * Each result: id (stable, for tests/JS), group, label, status, detail
  * (what was found) and hint (what to check — only where the detail alone
  * doesn't already say how to fix it).
+ *
+ * Every check always shows up, so nothing silently goes missing: one the
+ * configured mode doesn't use is NOT_APPLICABLE, one that applies but
+ * couldn't run because an earlier check failed is SKIPPED — both say why.
  */
 final class Diagnostics
 {
@@ -52,6 +56,7 @@ final class Diagnostics
     public const WARNING = 'warning';
     public const ERROR   = 'error';
     public const SKIPPED = 'skipped';
+    public const NOT_APPLICABLE = 'na';
 
     public const GROUP_GLPI     = 'glpi';
     public const GROUP_ACCOUNT  = 'account';
@@ -87,6 +92,7 @@ final class Diagnostics
             self::WARNING => __('Warning', 'grafana'),
             self::ERROR   => __('Error', 'grafana'),
             self::SKIPPED => __('Skipped', 'grafana'),
+            self::NOT_APPLICABLE => __('Not applicable', 'grafana'),
         ];
     }
 
@@ -119,7 +125,7 @@ final class Diagnostics
         $results = self::checkGlpiSide($config, Config::getProxySecret(), self::loadSyncCronTask());
 
         if (!Config::isValid()) {
-            return $results;
+            return array_merge($results, self::checksWithoutConnection($config));
         }
 
         $client    = new APIClient();
@@ -137,21 +143,27 @@ final class Diagnostics
             }
         }
 
-        // Only where Grafana may trust the header: the plugin's proxy mode
-        // is on, or Grafana reports [auth.proxy] enabled anyway (eg. left on
-        // after switching the plugin back to the token-in-URL mode).
-        $forged = [];
-        if (
-            $user !== null
-            && (!empty($config['proxy_enabled']) || ($settings !== null && self::isTrue($settings, 'auth.proxy', 'enabled')))
-        ) {
-            $headerName = $settings !== null ? self::setting($settings, 'auth.proxy', 'header_name') : '';
-            $headerName = $headerName !== '' ? $headerName : self::PROXY_HEADER;
+        // Run even with the plugin's proxy off: unless Grafana's settings
+        // say [auth.proxy] is off, it may still trust the header (eg. left
+        // on after switching the plugin back to the token-in-URL mode).
+        $headerName = $settings !== null ? self::setting($settings, 'auth.proxy', 'header_name') : '';
+        $headerName = $headerName !== '' ? $headerName : self::PROXY_HEADER;
+        if ($user === null) {
+            $forged = self::forgedHeaderNotRun($headerName, self::SKIPPED, __('Needs a working login to the Grafana API (above).', 'grafana'));
+        } elseif ($settings !== null && !self::isTrue($settings, 'auth.proxy', 'enabled')) {
+            $forged = self::result(
+                'forged_proxy_header',
+                self::GROUP_SECURITY,
+                self::forgedHeaderLabel($headerName),
+                self::OK,
+                __('Grafana\'s [auth.proxy] is disabled: it ignores any user header.', 'grafana'),
+            );
+        } else {
             $login      = (string) $user['login'];
             $probe      = $client->getUserWithForgedProxyHeader($headerName, $login);
             $probeError = $probe === false ? $client->getLastError() : [];
 
-            $forged[] = self::checkForgedProxyHeader(
+            $forged = self::checkForgedProxyHeader(
                 $config,
                 $probe === false ? null : $probe,
                 $headerName,
@@ -177,7 +189,61 @@ final class Diagnostics
                 $jwksUrl,
                 self::apiErrorHint($settingsError),
             ),
-            $forged,
+            [$forged],
+        );
+    }
+
+    /**
+     * Grafana-side rows when the Connection tab isn't filled in: none of
+     * them can run, but they still show up, saying why.
+     *
+     * @param array<string, mixed> $config
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
+     */
+    public static function checksWithoutConnection(array $config): array
+    {
+        $reason = __('Needs the Grafana URL, user and password (Connection tab).', 'grafana');
+
+        return [
+            self::result('api_login', self::GROUP_ACCOUNT, __('Login to the Grafana API', 'grafana'), self::SKIPPED, $reason),
+            ($config['auth_mode'] ?? 'legacy') === 'per_user'
+                ? self::result('grafana_admin', self::GROUP_ACCOUNT, self::grafanaAdminLabel(), self::SKIPPED, $reason)
+                : self::grafanaAdminNotApplicable(),
+            self::result('settings_read', self::GROUP_SETTINGS, __('Grafana settings', 'grafana'), self::SKIPPED, $reason),
+            self::forgedHeaderNotRun(self::PROXY_HEADER, self::SKIPPED, $reason),
+        ];
+    }
+
+    private static function forgedHeaderLabel(string $headerName): string
+    {
+        return sprintf(__('A forged %s header is rejected', 'grafana'), $headerName);
+    }
+
+    /**
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}
+     */
+    private static function forgedHeaderNotRun(string $headerName, string $status, string $reason): array
+    {
+        return self::result('forged_proxy_header', self::GROUP_SECURITY, self::forgedHeaderLabel($headerName), $status, $reason);
+    }
+
+    private static function grafanaAdminLabel(): string
+    {
+        return __('Grafana Admin privileges (required by per-user mode)', 'grafana');
+    }
+
+    /**
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}
+     */
+    private static function grafanaAdminNotApplicable(): array
+    {
+        return self::result(
+            'grafana_admin',
+            self::GROUP_ACCOUNT,
+            self::grafanaAdminLabel(),
+            self::NOT_APPLICABLE,
+            __('Only required by per-user mode; in legacy mode it only lets these checks read Grafana\'s settings.', 'grafana'),
         );
     }
 
@@ -200,7 +266,7 @@ final class Diagnostics
         ?string $hint = null,
     ): array {
         $g     = self::GROUP_SECURITY;
-        $label = sprintf(__('A forged %s header is rejected', 'grafana'), $headerName);
+        $label = self::forgedHeaderLabel($headerName);
         $url   = rtrim((string) ($config['url'] ?? ''), '/');
 
         if ($probe === null) {
@@ -293,6 +359,14 @@ final class Diagnostics
         $context = SetupGuide::getContext($config, $proxySecret, '');
 
         if ($context['proxy_enabled']) {
+            $results[] = self::result(
+                'proxy_mode',
+                $g,
+                __('Reverse proxy', 'grafana'),
+                self::OK,
+                __('Enabled: dashboards are loaded through GLPI\'s web server, with no token in the URL.', 'grafana'),
+            );
+
             $results[] = $proxySecret !== ''
                 ? self::result('proxy_secret', $g, __('Proxy shared secret', 'grafana'), self::OK)
                 : self::result(
@@ -335,17 +409,28 @@ final class Diagnostics
             }
         } else {
             $results[] = self::result(
-                'proxy_disabled',
+                'proxy_mode',
                 $g,
                 __('Reverse proxy', 'grafana'),
                 self::INFO,
                 __('Disabled: dashboards authenticate with a short-lived token in the iframe URL.', 'grafana'),
             );
+
+            $notUsed = __('Only used in reverse proxy mode, which is disabled.', 'grafana');
+            $results[] = self::result('proxy_secret', $g, __('Proxy shared secret', 'grafana'), self::NOT_APPLICABLE, $notUsed);
+            $results[] = self::result('proxy_base_url', $g, __('Proxy base URL', 'grafana'), self::NOT_APPLICABLE, $notUsed);
+            $results[] = self::result('proxy_embed_path', $g, __('Embed path', 'grafana'), self::NOT_APPLICABLE, $notUsed);
         }
 
-        if ($context['auth_mode'] === 'per_user') {
-            $results[] = self::checkSyncCronTask($cronTask);
-        }
+        $results[] = $context['auth_mode'] === 'per_user'
+            ? self::checkSyncCronTask($cronTask)
+            : self::result(
+                'sync_crontask',
+                $g,
+                __('Permission sync automatic action', 'grafana'),
+                self::NOT_APPLICABLE,
+                __('Only used in per-user mode: in legacy mode every GLPI user shares one Grafana account.', 'grafana'),
+            );
 
         return $results;
     }
@@ -432,10 +517,12 @@ final class Diagnostics
             );
         }
 
-        if (($config['auth_mode'] ?? 'legacy') === 'per_user') {
-            $label = __('Grafana Admin privileges (required by per-user mode)', 'grafana');
+        if (($config['auth_mode'] ?? 'legacy') !== 'per_user') {
+            $results[] = self::grafanaAdminNotApplicable();
+        } else {
+            $label = self::grafanaAdminLabel();
             if ($user === null) {
-                $results[] = self::result('grafana_admin', $g, $label, self::SKIPPED);
+                $results[] = self::result('grafana_admin', $g, $label, self::SKIPPED, __('Needs a working login to the Grafana API (above).', 'grafana'));
             } elseif (!empty($user['isGrafanaAdmin'])) {
                 $results[] = self::result('grafana_admin', $g, $label, self::OK);
             } else {
@@ -475,7 +562,7 @@ final class Diagnostics
         $label = __('Grafana settings', 'grafana');
 
         if ($user === null) {
-            return [self::result('settings_read', $g, $label, self::SKIPPED)];
+            return [self::result('settings_read', $g, $label, self::SKIPPED, __('Needs a working login to the Grafana API (above).', 'grafana'))];
         }
 
         if (empty($user['isGrafanaAdmin'])) {
@@ -514,11 +601,24 @@ final class Diagnostics
 
         $context = SetupGuide::getContext($config, '', $jwksUrl);
 
+        // The other mode's sections: one row each instead of a row per key.
         if ($context['proxy_enabled']) {
-            return array_merge($results, self::checkProxySettings($settings, $context));
+            return array_merge($results, self::checkProxySettings($settings, $context), [self::result(
+                'jwt_settings',
+                $g,
+                '[auth.jwt]',
+                self::NOT_APPLICABLE,
+                __('Only used when the reverse proxy is disabled (token in the iframe URL).', 'grafana'),
+            )]);
         }
 
-        return array_merge($results, self::checkJwtSettings($settings, $context));
+        return array_merge($results, self::checkJwtSettings($settings, $context), [self::result(
+            'proxy_settings',
+            $g,
+            '[auth.proxy], [live]',
+            self::NOT_APPLICABLE,
+            __('Only used in reverse proxy mode, which is disabled.', 'grafana'),
+        )]);
     }
 
     /**
@@ -533,14 +633,26 @@ final class Diagnostics
         $results = [];
 
         if (!self::isTrue($settings, 'auth.proxy', 'enabled')) {
-            // Nothing else in [auth.proxy] matters until it's on.
-            return [self::result(
-                'proxy_enabled',
-                $g,
-                '[auth.proxy] enabled',
-                self::ERROR,
-                __('Must be true: Grafana ignores the user header GLPI\'s web server sends, so every dashboard shows Grafana\'s login page.', 'grafana'),
-            )];
+            // Grafana's defaults for the rest of [auth.proxy] (eg.
+            // auto_sign_up = true) would only add noise until it's on;
+            // [live] doesn't depend on it.
+            return [
+                self::result(
+                    'proxy_enabled',
+                    $g,
+                    '[auth.proxy] enabled',
+                    self::ERROR,
+                    __('Must be true: Grafana ignores the user header GLPI\'s web server sends, so every dashboard shows Grafana\'s login page.', 'grafana'),
+                ),
+                self::result(
+                    'proxy_other',
+                    $g,
+                    '[auth.proxy] header_name, header_property, auto_sign_up, whitelist',
+                    self::SKIPPED,
+                    __('Checked once [auth.proxy] is enabled.', 'grafana'),
+                ),
+                self::checkLiveOrigins($settings, $context),
+            ];
         }
         $results[] = self::result('proxy_enabled', $g, '[auth.proxy] enabled', self::OK);
 
@@ -656,13 +768,22 @@ final class Diagnostics
         $g = self::GROUP_SETTINGS;
 
         if (!self::isTrue($settings, 'auth.jwt', 'enabled')) {
-            return [self::result(
-                'jwt_enabled',
-                $g,
-                '[auth.jwt] enabled',
-                self::ERROR,
-                __('Must be true: Grafana ignores the token in the dashboard URL, so every dashboard shows Grafana\'s login page.', 'grafana'),
-            )];
+            return [
+                self::result(
+                    'jwt_enabled',
+                    $g,
+                    '[auth.jwt] enabled',
+                    self::ERROR,
+                    __('Must be true: Grafana ignores the token in the dashboard URL, so every dashboard shows Grafana\'s login page.', 'grafana'),
+                ),
+                self::result(
+                    'jwt_other',
+                    $g,
+                    '[auth.jwt] jwk_set_url, url_login, enable_login_token, username_claim, expect_claims',
+                    self::SKIPPED,
+                    __('Checked once [auth.jwt] is enabled.', 'grafana'),
+                ),
+            ];
         }
         $results = [self::result('jwt_enabled', $g, '[auth.jwt] enabled', self::OK)];
 
