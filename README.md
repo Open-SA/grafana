@@ -31,6 +31,8 @@ This plugin is a modified version of the [GLPI metabase plugin](https://github.c
 - Forward GLPI session data to Grafana as URL variables (user, entity, profile, groups, language)
 - Set a default dashboard tab per profile or user
 - Dashboard tree view with folder support
+- Setup guide that generates the `grafana.ini` and web server config blocks with your instance's values
+- Diagnostics tab that checks the GLPI side, Grafana's settings and the reverse proxy chain, with hints on what to fix
 
 ## Plugin configuration
 
@@ -431,6 +433,23 @@ The **Route dashboards through a reverse proxy** checkbox removes the token from
    ```
 
 5. Enable the **Route dashboards through a reverse proxy** checkbox on the config page and save.
+6. Open the **Diagnostics and actions** tab and check that it reports no errors (see [Diagnostics](#diagnostics) below).
+
+### Diagnostics
+
+The **Diagnostics and actions** tab of the config page checks the **saved** configuration — on the GLPI side, through Grafana's API, and from your own browser — and changes nothing. The checks run when the tab is opened (and with its **Run the checks** button), not on every load of the config page, since they call Grafana.
+
+Every row is green (OK), yellow (warning) or red (error), with what was found and, where useful, a 💡 hint on what to check. A check the configured mode doesn't use is marked *Not applicable*, and one that couldn't run because an earlier one failed is marked *Skipped* — both say why. With the reverse proxy disabled, its checks are hidden, unless they find a problem.
+
+| Group | What it checks |
+|---|---|
+| GLPI side | Grafana URL, user and password are saved; in proxy mode, the shared secret, the proxy base URL and the embed path; in `per_user` mode, that the permission sync automatic action is registered, enabled and has run. |
+| Grafana account | The dedicated user can log in to Grafana's API; in `per_user` mode, that it is a Grafana Admin. API errors come with a hint by cause (DNS, connection refused, timeout, untrusted certificate, wrong password, wrong URL, redirect, URL rejected by GLPI's `GLPI_SERVERSIDE_URL_ALLOWLIST` — whose default rejects URLs with an explicit port such as `:3000`). |
+| Grafana settings (grafana.ini) | The settings Grafana is actually running with, compared with what the Setup guide asks for: `allow_embedding`, then `[auth.proxy]` and `[live] allowed_origins` in proxy mode, or `[auth.jwt]` (`jwk_set_url` pointing to this GLPI, `url_login`, `enable_login_token`, `username_claim`, `expect_claims`) otherwise. Requires the dedicated user to be a Grafana Admin; without it this group is skipped and `grafana.ini` has to be compared by hand. |
+| Security | Sends Grafana's URL a request with only the `X-WEBAUTH-USER` header (the dedicated user's own login — no password, no shared secret): Grafana must **not** log it in. Also runs with the proxy disabled, in case `[auth.proxy]` was left enabled in Grafana. Only the configured Grafana URL is tested; other addresses Grafana may be reachable at are not. |
+| From this browser (proxy mode) | A request to `<proxy base URL><embed path>/api/user` and a Grafana Live websocket to `<embed path>/api/live/ws`, with your GLPI session — the same path a dashboard's iframe takes. Tells apart a rejection by GLPI's web server (`auth_check.php`), by Grafana (usually a shared secret mismatch), a missing nginx location, and an unreachable upstream. Browsers don't expose why a websocket failed, so that row lists the usual causes in order. In `per_user` mode, run it as a user with at least one dashboard grant: GLPI rejects everyone else by design. |
+
+Not covered: whether **Grafana's server** can reach the JWKS URL (see *JWKS troubleshooting* above), and anything only visible in Grafana's or the web server's own logs — rejected `auth_check.php` requests are logged in the plugin's `grafana-errors.log`, in GLPI's log directory.
 
 ---
 
@@ -457,6 +476,8 @@ Este plugin es una versión modificada del [plugin de Metabase para GLPI](https:
 - Enviar datos de sesión de GLPI a Grafana como variables de URL (usuario, entidad, perfil, grupos, idioma)
 - Establecer un panel por defecto por perfil o usuario
 - Vista de árbol de paneles con soporte de carpetas
+- Guía de configuración que genera los bloques de `grafana.ini` y del servidor web con los valores de tu instancia
+- Pestaña de diagnóstico que chequea el lado de GLPI, la configuración de Grafana y la cadena del reverse proxy, con pistas de qué corregir
 
 ## Configuración del plugin
 
@@ -863,3 +884,20 @@ El checkbox **Route dashboards through a reverse proxy** saca el token de la URL
    ```
 
 5. Activar el checkbox **Route dashboards through a reverse proxy** en la página de configuración y guardar.
+6. Abrir la pestaña **Diagnóstico y acciones** y verificar que no informe errores (ver [Diagnóstico](#diagnóstico) más abajo).
+
+### Diagnóstico
+
+La pestaña **Diagnóstico y acciones** de la página de configuración chequea la configuración **guardada** — del lado de GLPI, a través de la API de Grafana y desde tu propio navegador — y no modifica nada. Los chequeos corren al abrir la pestaña (y con su botón **Run the checks**), no en cada carga de la página de configuración, porque le pegan a Grafana.
+
+Cada fila queda en verde (OK), amarillo (warning) o rojo (error), con lo que se encontró y, cuando sirve, una pista 💡 de qué revisar. Un chequeo que el modo configurado no usa queda como *Not applicable*, y uno que no pudo correr porque falló otro anterior queda como *Skipped* — los dos dicen por qué. Con el reverse proxy desactivado, sus chequeos se ocultan, salvo que encuentren un problema.
+
+| Grupo | Qué chequea |
+|---|---|
+| Lado GLPI | URL, usuario y contraseña de Grafana guardados; en modo proxy, el secreto compartido, la proxy base URL y el embed path; en modo `per_user`, que la acción automática de sincronización de permisos esté registrada, activa y haya corrido. |
+| Cuenta de Grafana | Que el usuario dedicado pueda loguearse en la API de Grafana; en modo `per_user`, que sea Grafana Admin. Los errores de API vienen con una pista según la causa (DNS, conexión rechazada, timeout, certificado no confiable, contraseña incorrecta, URL incorrecta, redirect, URL rechazada por `GLPI_SERVERSIDE_URL_ALLOWLIST` de GLPI — cuyo valor por defecto rechaza URLs con puerto explícito, como `:3000`). |
+| Settings de Grafana (grafana.ini) | La configuración con la que Grafana está corriendo realmente, comparada con lo que pide la guía: `allow_embedding`, y después `[auth.proxy]` y `[live] allowed_origins` en modo proxy, o `[auth.jwt]` (`jwk_set_url` apuntando a este GLPI, `url_login`, `enable_login_token`, `username_claim`, `expect_claims`) si no. Requiere que el usuario dedicado sea Grafana Admin; sin eso el grupo queda como *Skipped* y hay que comparar el `grafana.ini` a mano. |
+| Seguridad | Le manda a la URL de Grafana un request con solo el header `X-WEBAUTH-USER` (el login del propio usuario dedicado — sin contraseña ni secreto compartido): Grafana **no** tiene que loguearlo. Corre también con el proxy desactivado, por si `[auth.proxy]` quedó activo en Grafana. Solo se prueba la URL de Grafana configurada; otras direcciones por las que se pueda llegar a Grafana no. |
+| Desde este navegador (modo proxy) | Un request a `<proxy base URL><embed path>/api/user` y un websocket de Grafana Live a `<embed path>/api/live/ws`, con tu sesión de GLPI — el mismo camino que recorre el iframe de un dashboard. Distingue un rechazo del servidor web de GLPI (`auth_check.php`), uno de Grafana (normalmente el secreto compartido no coincide), un location de nginx faltante y un upstream inalcanzable. Los navegadores no exponen por qué falló un websocket, así que esa fila lista las causas habituales en orden. En modo `per_user`, correrlo con un usuario que tenga al menos un permiso sobre un dashboard: GLPI rechaza a cualquier otro a propósito. |
+
+No cubre: si **el servidor de Grafana** llega a la URL del JWKS (ver *Troubleshooting de JWKS* más arriba), ni lo que solo se ve en los logs de Grafana o del servidor web — los requests rechazados por `auth_check.php` quedan registrados en el `grafana-errors.log` del plugin, en el directorio de logs de GLPI.
