@@ -56,6 +56,7 @@ final class Diagnostics
     public const GROUP_GLPI     = 'glpi';
     public const GROUP_ACCOUNT  = 'account';
     public const GROUP_SETTINGS = 'settings';
+    public const GROUP_SECURITY = 'security';
 
     /**
      * Header the generated GLPI-side nginx config sets (templates/setup/nginx).
@@ -71,6 +72,7 @@ final class Diagnostics
             self::GROUP_GLPI     => __('GLPI side', 'grafana'),
             self::GROUP_ACCOUNT  => __('Grafana account', 'grafana'),
             self::GROUP_SETTINGS => __('Grafana settings (grafana.ini)', 'grafana'),
+            self::GROUP_SECURITY => __('Security', 'grafana'),
         ];
     }
 
@@ -135,6 +137,30 @@ final class Diagnostics
             }
         }
 
+        // Only where Grafana may trust the header: the plugin's proxy mode
+        // is on, or Grafana reports [auth.proxy] enabled anyway (eg. left on
+        // after switching the plugin back to the token-in-URL mode).
+        $forged = [];
+        if (
+            $user !== null
+            && (!empty($config['proxy_enabled']) || ($settings !== null && self::isTrue($settings, 'auth.proxy', 'enabled')))
+        ) {
+            $headerName = $settings !== null ? self::setting($settings, 'auth.proxy', 'header_name') : '';
+            $headerName = $headerName !== '' ? $headerName : self::PROXY_HEADER;
+            $login      = (string) $user['login'];
+            $probe      = $client->getUserWithForgedProxyHeader($headerName, $login);
+            $probeError = $probe === false ? $client->getLastError() : [];
+
+            $forged[] = self::checkForgedProxyHeader(
+                $config,
+                $probe === false ? null : $probe,
+                $headerName,
+                $login,
+                $probe === false ? self::errorMessage($probeError) : null,
+                self::apiErrorHint($probeError),
+            );
+        }
+
         return array_merge(
             $results,
             self::checkGrafanaAccount(
@@ -151,6 +177,89 @@ final class Diagnostics
                 $jwksUrl,
                 self::apiErrorHint($settingsError),
             ),
+            $forged,
+        );
+    }
+
+    /**
+     * Outcome of APIClient::getUserWithForgedProxyHeader(): a request to the
+     * Grafana URL with only the auth proxy's user header — no credentials,
+     * no shared secret — must not be logged in as that user.
+     *
+     * @param array<string, mixed>                       $config
+     * @param array{http_code: int, login: ?string}|null $probe  null if Grafana could not be reached
+     *
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}
+     */
+    public static function checkForgedProxyHeader(
+        array $config,
+        ?array $probe,
+        string $headerName,
+        string $login,
+        ?string $error = null,
+        ?string $hint = null,
+    ): array {
+        $g     = self::GROUP_SECURITY;
+        $label = sprintf(__('A forged %s header is rejected', 'grafana'), $headerName);
+        $url   = rtrim((string) ($config['url'] ?? ''), '/');
+
+        if ($probe === null) {
+            return self::result('forged_proxy_header', $g, $label, self::WARNING, $error ?? __('Unknown error.', 'grafana'), $hint);
+        }
+
+        $code = $probe['http_code'];
+
+        if ($code >= 200 && $code < 300 && $probe['login'] === $login) {
+            return self::result(
+                'forged_proxy_header',
+                $g,
+                $label,
+                self::ERROR,
+                sprintf(
+                    __('CRITICAL: %1$s logged in as "%2$s" from the header alone, without the shared secret. Anyone who can reach this URL can log in to Grafana as any user.', 'grafana'),
+                    $url,
+                    $login,
+                ),
+                empty($config['proxy_enabled'])
+                    ? __('The plugin does not use the reverse proxy, yet Grafana trusts the header: unless something else needs it, set [auth.proxy] enabled = false and restart Grafana.', 'grafana')
+                    : __('Check the Grafana-side web server config from the Setup guide (the map/SetEnvIf that only keeps the header with the right secret). If the Grafana URL reaches Grafana without going through that web server, it is not protected: firewall Grafana\'s own port and restrict [auth.proxy] whitelist to that web server.', 'grafana'),
+            );
+        }
+
+        $tested = sprintf(__('Tested at %s; other addresses Grafana may be reachable at are not covered.', 'grafana'), $url);
+
+        if ($code === 401 || $code === 403 || ($code >= 300 && $code < 400)) {
+            return self::result('forged_proxy_header', $g, $label, self::OK, sprintf(__('Not logged in (HTTP %d).', 'grafana'), $code) . ' ' . $tested);
+        }
+
+        if ($code === 407) {
+            return self::result(
+                'forged_proxy_header',
+                $g,
+                $label,
+                self::OK,
+                __('Rejected by [auth.proxy] whitelist (HTTP 407).', 'grafana') . ' ' . $tested,
+            );
+        }
+
+        if ($code >= 200 && $code < 300 && $probe['login'] !== null) {
+            // Logged in, but not as the forged user (eg. anonymous access).
+            return self::result(
+                'forged_proxy_header',
+                $g,
+                $label,
+                self::OK,
+                sprintf(__('Grafana ignored the header (it answered as "%s").', 'grafana'), (string) $probe['login']) . ' ' . $tested,
+            );
+        }
+
+        return self::result(
+            'forged_proxy_header',
+            $g,
+            $label,
+            self::WARNING,
+            sprintf(__('Unexpected answer (HTTP %d): the result could not be confirmed.', 'grafana'), $code),
+            self::apiErrorHint(['http_code' => $code]),
         );
     }
 

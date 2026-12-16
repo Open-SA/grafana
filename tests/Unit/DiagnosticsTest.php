@@ -394,6 +394,43 @@ final class DiagnosticsTest extends TestCase
         $this->assertStringNotContainsString('GF_&lt;SECTION&gt;', $unread);
     }
 
+    public function testForgedProxyHeader(): void
+    {
+        $check = static fn(?array $probe, array $config = []): array => Diagnostics::checkForgedProxyHeader(
+            self::config($config),
+            $probe,
+            'X-WEBAUTH-USER',
+            'glpi',
+        );
+
+        $accepted = $check(['http_code' => 200, 'login' => 'glpi']);
+        $this->assertSame(Diagnostics::ERROR, $accepted['status']);
+        $this->assertSame(Diagnostics::GROUP_SECURITY, $accepted['group']);
+        $this->assertStringContainsString('CRITICAL', (string) $accepted['detail']);
+        $this->assertStringContainsString('Grafana-side web server', (string) $accepted['hint']);
+
+        // Proxy off in the plugin but trusted by Grafana: the fix is turning it off there.
+        $leftOver = $check(['http_code' => 200, 'login' => 'glpi'], ['proxy_enabled' => 0]);
+        $this->assertStringContainsString('[auth.proxy] enabled = false', (string) $leftOver['hint']);
+
+        foreach ([401, 403, 302, 407] as $code) {
+            $rejected = $check(['http_code' => $code, 'login' => null]);
+            $this->assertSame(Diagnostics::OK, $rejected['status'], (string) $code);
+            // Honest about what was tested.
+            $this->assertStringContainsString('https://grafana.example.com', (string) $rejected['detail']);
+        }
+
+        // Logged in, but not as the forged user (anonymous access): the header was ignored.
+        $this->assertSame(Diagnostics::OK, $check(['http_code' => 200, 'login' => 'anonymous'])['status']);
+
+        // Something other than Grafana's API, or a server error: not confirmed either way.
+        $this->assertSame(Diagnostics::WARNING, $check(['http_code' => 200, 'login' => null])['status']);
+        $this->assertSame(Diagnostics::WARNING, $check(['http_code' => 502, 'login' => null])['status']);
+
+        $unreachable = Diagnostics::checkForgedProxyHeader(self::config(), null, 'X-WEBAUTH-USER', 'glpi', 'Connection refused', 'Is it up?');
+        $this->assertSame([Diagnostics::WARNING, 'Connection refused', 'Is it up?'], [$unreachable['status'], $unreachable['detail'], $unreachable['hint']]);
+    }
+
     public function testExpectClaims(): void
     {
         $check = static fn(string $claims, string $mode = 'per_user'): string => self::statuses(

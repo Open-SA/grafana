@@ -96,6 +96,64 @@ class APIClient extends CommonGLPI
     }
 
     /**
+     * GET /api/user the way an attacker reaching the Grafana URL directly
+     * would: no Authorization, no cookies, no proxy shared secret — only the
+     * auth proxy's user header, set to $login. Grafana must not log anyone
+     * in from it (Diagnostics' anti-spoofing check).
+     *
+     * $login must be an existing account (the dedicated user's own login),
+     * so that even a Grafana with auth.proxy auto_sign_up on can't be made to
+     * create one by this check. Not routed through httpQuery(): an expected
+     * 401 is not an error to log, and no credential may be attached.
+     *
+     * @return array{http_code: int, login: ?string}|false false if Grafana
+     *         could not be reached at all (see getLastError())
+     */
+    public function getUserWithForgedProxyHeader(string $headerName, string $login): array|false
+    {
+        $base_uri = $this->getAPIBaseUri();
+        if (!Toolbox::isUrlSafe($base_uri)) {
+            $this->last_error = [
+                'title'     => 'Grafana API error',
+                'exception' => __('Configured Grafana URL is not allowed by the URL allow-list.', 'grafana'),
+                'reason'    => 'url_not_allowed',
+            ];
+
+            return false;
+        }
+
+        try {
+            $response = (new Guzzle_Client(['base_uri' => $base_uri]))->request('GET', 'user', [
+                'allow_redirects' => false,
+                'http_errors'     => false,
+                'timeout'         => 5,
+                'connect_timeout' => 2,
+                'headers'         => [
+                    'Accept'    => 'application/json',
+                    $headerName => $login,
+                ],
+            ]);
+        } catch (GuzzleException $e) {
+            $this->last_error = [
+                'title'     => 'Grafana API error',
+                'exception' => $e->getMessage(),
+            ];
+            if ($e instanceof RequestException || $e instanceof ConnectException) {
+                $this->last_error['curl_errno'] = $e->getHandlerContext()['errno'] ?? null;
+            }
+
+            return false;
+        }
+
+        $data = json_decode((string) $response->getBody(), true);
+
+        return [
+            'http_code' => $response->getStatusCode(),
+            'login'     => is_array($data) && isset($data['login']) ? (string) $data['login'] : null,
+        ];
+    }
+
+    /**
      * Grafana's effective configuration (grafana.ini plus env overrides),
      * section => key => value, every value as a string. Requires the
      * configured account to be a Grafana (server) Admin.
