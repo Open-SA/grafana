@@ -40,6 +40,12 @@ use Session;
 class Token
 {
     /**
+     * The tokens' "iss" claim — what grafana.ini's expect_claims should pin
+     * (templates/setup/grafana_ini/jwt.html.twig, Diagnostics).
+     */
+    public const ISSUER = 'glpi_plugin';
+
+    /**
      * Derive a stable key ID from the public key material, so it changes
      * automatically whenever the RSA key pair is rotated instead of staying
      * fixed forever (which would make JWKS-consuming caches unable to tell
@@ -116,7 +122,7 @@ class Token
 
         $now   = new DateTimeImmutable();
         $token = $signer_config->builder()
-            ->issuedBy('glpi_plugin')
+            ->issuedBy(self::ISSUER)
             ->permittedFor(rtrim($config['url'], '/'))
             ->identifiedBy(bin2hex(random_bytes(16)))
             ->expiresAt($now->modify('+' . max(3, (int) ($config['token_lifetime'] ?? 3)) . ' minutes'))

@@ -79,7 +79,7 @@ class SetupGuide
      * scheme://host[:port] of a URL — what Grafana Live compares the
      * websocket's Origin header against.
      */
-    private static function origin(string $url): ?string
+    public static function origin(string $url): ?string
     {
         $parts = parse_url($url);
         if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {

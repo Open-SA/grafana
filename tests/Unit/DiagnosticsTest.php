@@ -1,0 +1,335 @@
+<?php
+
+/**
+ * -------------------------------------------------------------------------
+ * Grafana plugin for GLPI
+ * -------------------------------------------------------------------------
+ *
+ * LICENSE
+ *
+ * This file is part of Grafana.
+ *
+ * Grafana is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * Grafana is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Grafana. If not, see <http://www.gnu.org/licenses/>.
+ * -------------------------------------------------------------------------
+ * @copyright Copyright (C) 2025 by Grafana plugin team.
+ * @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ * @link      https://github.com/Open-Sa/grafana
+ * -------------------------------------------------------------------------
+ */
+
+namespace GlpiPlugin\Grafana\Tests\Unit;
+
+use CronTask;
+use GlpiPlugin\Grafana\Diagnostics;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * The settings checks must ask for exactly what the Setup guide's
+ * grafana.ini blocks generate — if one of those blocks changes, the
+ * matching rule here (and in Diagnostics) has to follow.
+ */
+final class DiagnosticsTest extends TestCase
+{
+    private const SECRET = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    private const JWKS   = 'https://glpi.example.com/plugins/grafana/front/jwks.php';
+
+    private static function config(array $overrides = []): array
+    {
+        return $overrides + [
+            'url'              => 'https://grafana.example.com/',
+            'username'         => 'glpi',
+            'password'         => 'encrypted',
+            'proxy_base_url'   => 'https://glpi.example.com/',
+            'proxy_embed_path' => '/embed',
+            'proxy_enabled'    => 1,
+            'auth_mode'        => 'per_user',
+        ];
+    }
+
+    private static function cron(array $overrides = []): array
+    {
+        return $overrides + ['state' => CronTask::STATE_WAITING, 'lastrun' => '2026-12-16 10:00:00'];
+    }
+
+    private static function admin(): array
+    {
+        return ['login' => 'glpi', 'isGrafanaAdmin' => true];
+    }
+
+    /**
+     * Mirrors templates/setup/grafana_ini/proxy.html.twig.
+     */
+    private static function proxySettings(array $overrides = []): array
+    {
+        return array_replace_recursive([
+            'security'   => ['allow_embedding' => 'true'],
+            'auth.proxy' => [
+                'enabled'         => 'true',
+                'header_name'     => 'X-WEBAUTH-USER',
+                'header_property' => 'username',
+                'auto_sign_up'    => 'false',
+                'whitelist'       => '127.0.0.1, ::1',
+            ],
+            'live'   => ['allowed_origins' => 'https://glpi.example.com'],
+            'server' => ['root_url' => 'https://grafana.example.com/'],
+        ], $overrides);
+    }
+
+    /**
+     * Mirrors templates/setup/grafana_ini/jwt.html.twig.
+     */
+    private static function jwtSettings(array $overrides = []): array
+    {
+        return array_replace_recursive([
+            'security' => ['allow_embedding' => 'true'],
+            'auth.jwt' => [
+                'enabled'            => 'true',
+                'enable_login_token' => 'true',
+                'header_name'        => 'X-JWT-Assertion',
+                'username_claim'     => 'sub',
+                'url_login'          => 'true',
+                'jwk_set_url'        => self::JWKS,
+                'expect_claims'      => '{"iss": "glpi_plugin", "aud": "https://grafana.example.com"}',
+            ],
+        ], $overrides);
+    }
+
+    /**
+     * @param list<array{id: string, status: string}> $results
+     *
+     * @return array<string, string> id => status
+     */
+    private static function statuses(array $results): array
+    {
+        return array_column($results, 'status', 'id');
+    }
+
+    /**
+     * @param list<array{id: string, detail: ?string}> $results
+     */
+    private static function detail(array $results, string $id): string
+    {
+        return (string) (array_column($results, 'detail', 'id')[$id] ?? '');
+    }
+
+    public function testGlpiSideAllGoodInProxyPerUserMode(): void
+    {
+        $this->assertSame([
+            'connection_config' => Diagnostics::OK,
+            'proxy_secret'      => Diagnostics::OK,
+            'proxy_base_url'    => Diagnostics::OK,
+            'proxy_embed_path'  => Diagnostics::OK,
+            'sync_crontask'     => Diagnostics::OK,
+        ], self::statuses(Diagnostics::checkGlpiSide(self::config(), self::SECRET, self::cron())));
+    }
+
+    public function testGlpiSideReportsMissingConnectionSettings(): void
+    {
+        $results = Diagnostics::checkGlpiSide(self::config(['password' => '']), self::SECRET, self::cron());
+
+        $this->assertSame(Diagnostics::ERROR, self::statuses($results)['connection_config']);
+        $this->assertStringContainsString('password', self::detail($results, 'connection_config'));
+    }
+
+    public function testGlpiSideProxyProblems(): void
+    {
+        $statuses = self::statuses(Diagnostics::checkGlpiSide(
+            self::config(['proxy_base_url' => '', 'proxy_embed_path' => '']),
+            '',
+            self::cron(),
+        ));
+
+        $this->assertSame(Diagnostics::ERROR, $statuses['proxy_secret']);
+        $this->assertSame(Diagnostics::WARNING, $statuses['proxy_base_url']);
+        $this->assertSame(Diagnostics::ERROR, $statuses['proxy_embed_path']);
+
+        $unsafe = self::statuses(Diagnostics::checkGlpiSide(self::config(['proxy_embed_path' => '/em bed']), self::SECRET, self::cron()));
+        $this->assertSame(Diagnostics::WARNING, $unsafe['proxy_embed_path']);
+    }
+
+    public function testGlpiSideWithoutProxyAndInLegacyMode(): void
+    {
+        $statuses = self::statuses(Diagnostics::checkGlpiSide(
+            self::config(['proxy_enabled' => 0, 'auth_mode' => 'legacy']),
+            self::SECRET,
+            null,
+        ));
+
+        $this->assertSame(['connection_config' => Diagnostics::OK, 'proxy_disabled' => Diagnostics::INFO], $statuses);
+    }
+
+    public function testSyncCronTaskStates(): void
+    {
+        $this->assertSame(Diagnostics::ERROR, Diagnostics::checkSyncCronTask(null)['status']);
+        $this->assertSame(Diagnostics::ERROR, Diagnostics::checkSyncCronTask(self::cron(['state' => CronTask::STATE_DISABLE]))['status']);
+        $this->assertSame(Diagnostics::WARNING, Diagnostics::checkSyncCronTask(self::cron(['lastrun' => null]))['status']);
+
+        $ok = Diagnostics::checkSyncCronTask(self::cron());
+        $this->assertSame(Diagnostics::OK, $ok['status']);
+        $this->assertStringContainsString('2026-12-16 10:00:00', (string) $ok['detail']);
+    }
+
+    public function testGrafanaAccount(): void
+    {
+        $failed = Diagnostics::checkGrafanaAccount(self::config(), null, 'Connection refused');
+        $this->assertSame(['api_login' => Diagnostics::ERROR, 'grafana_admin' => Diagnostics::SKIPPED], self::statuses($failed));
+        $this->assertSame('Connection refused', self::detail($failed, 'api_login'));
+
+        $notAdmin = ['login' => 'glpi', 'isGrafanaAdmin' => false];
+        $this->assertSame(
+            ['api_login' => Diagnostics::OK, 'grafana_admin' => Diagnostics::ERROR],
+            self::statuses(Diagnostics::checkGrafanaAccount(self::config(), $notAdmin, null)),
+        );
+
+        // Legacy mode doesn't need Grafana Admin at all.
+        $this->assertSame(
+            ['api_login' => Diagnostics::OK],
+            self::statuses(Diagnostics::checkGrafanaAccount(self::config(['auth_mode' => 'legacy']), $notAdmin, null)),
+        );
+    }
+
+    public function testSettingsAreSkippedWithoutGrafanaAdmin(): void
+    {
+        $this->assertSame(
+            ['settings_read' => Diagnostics::SKIPPED],
+            self::statuses(Diagnostics::checkGrafanaSettings(self::config(), null, null, null, self::JWKS)),
+        );
+        $this->assertSame(
+            ['settings_read' => Diagnostics::SKIPPED],
+            self::statuses(Diagnostics::checkGrafanaSettings(self::config(), ['login' => 'glpi', 'isGrafanaAdmin' => false], null, null, self::JWKS)),
+        );
+        $this->assertSame(
+            ['settings_read' => Diagnostics::WARNING],
+            self::statuses(Diagnostics::checkGrafanaSettings(self::config(), self::admin(), null, '403 Forbidden', self::JWKS)),
+        );
+    }
+
+    public function testProxySettingsMatchingTheSetupGuide(): void
+    {
+        $statuses = self::statuses(Diagnostics::checkGrafanaSettings(self::config(), self::admin(), self::proxySettings(), null, self::JWKS));
+
+        $this->assertSame([
+            'allow_embedding'       => Diagnostics::OK,
+            'proxy_enabled'         => Diagnostics::OK,
+            'proxy_header_name'     => Diagnostics::OK,
+            'proxy_header_property' => Diagnostics::OK,
+            'proxy_auto_sign_up'    => Diagnostics::OK,
+            'proxy_whitelist'       => Diagnostics::OK,
+            'live_allowed_origins'  => Diagnostics::OK,
+        ], $statuses);
+    }
+
+    public function testProxySettingsProblems(): void
+    {
+        $statuses = self::statuses(Diagnostics::checkGrafanaSettings(self::config(), self::admin(), self::proxySettings([
+            'security'   => ['allow_embedding' => 'false'],
+            'auth.proxy' => ['header_name' => 'X-Forwarded-User', 'header_property' => 'email', 'auto_sign_up' => 'true', 'whitelist' => ''],
+            'live'       => ['allowed_origins' => ''],
+        ]), null, self::JWKS));
+
+        $this->assertSame(Diagnostics::ERROR, $statuses['allow_embedding']);
+        $this->assertSame(Diagnostics::ERROR, $statuses['proxy_header_name']);
+        $this->assertSame(Diagnostics::ERROR, $statuses['proxy_header_property']);
+        $this->assertSame(Diagnostics::WARNING, $statuses['proxy_auto_sign_up']);
+        $this->assertSame(Diagnostics::WARNING, $statuses['proxy_whitelist']);
+        $this->assertSame(Diagnostics::ERROR, $statuses['live_allowed_origins']);
+
+        // With [auth.proxy] off nothing else in that section is worth reporting.
+        $off = self::statuses(Diagnostics::checkGrafanaSettings(self::config(), self::admin(), self::proxySettings([
+            'auth.proxy' => ['enabled' => 'false'],
+        ]), null, self::JWKS));
+        $this->assertSame(['allow_embedding' => Diagnostics::OK, 'proxy_enabled' => Diagnostics::ERROR], $off);
+    }
+
+    public function testLiveAllowedOrigins(): void
+    {
+        $check = static fn(array $config, array $settings): string => self::statuses(
+            Diagnostics::checkGrafanaSettings(self::config($config), self::admin(), self::proxySettings($settings), null, self::JWKS),
+        )['live_allowed_origins'];
+
+        $this->assertSame(Diagnostics::OK, $check([], ['live' => ['allowed_origins' => '*']]));
+        $this->assertSame(Diagnostics::OK, $check([], ['live' => ['allowed_origins' => 'https://other.example.com, https://GLPI.example.com/']]));
+        $this->assertSame(Diagnostics::ERROR, $check([], ['live' => ['allowed_origins' => 'https://other.example.com']]));
+
+        // Loaded from Grafana's own origin: allowed_origins isn't needed.
+        $this->assertSame(Diagnostics::OK, $check(['proxy_base_url' => ''], ['live' => ['allowed_origins' => '']]));
+
+        // root_url still holding Grafana's placeholders falls back to the plugin's Grafana URL.
+        $this->assertSame(Diagnostics::ERROR, $check([], [
+            'live'   => ['allowed_origins' => ''],
+            'server' => ['root_url' => '%(protocol)s://%(domain)s:%(http_port)s/'],
+        ]));
+    }
+
+    public function testJwtSettingsMatchingTheSetupGuide(): void
+    {
+        $statuses = self::statuses(Diagnostics::checkGrafanaSettings(self::config(['proxy_enabled' => 0]), self::admin(), self::jwtSettings(), null, self::JWKS));
+
+        $this->assertSame([
+            'allow_embedding'         => Diagnostics::OK,
+            'jwt_enabled'             => Diagnostics::OK,
+            'jwt_jwk_set_url'         => Diagnostics::OK,
+            'jwt_url_login'           => Diagnostics::OK,
+            'jwt_enable_login_token'  => Diagnostics::OK,
+            'jwt_username_claim'      => Diagnostics::OK,
+            'jwt_expect_claims'       => Diagnostics::OK,
+        ], $statuses);
+    }
+
+    public function testJwtSettingsProblems(): void
+    {
+        $statuses = self::statuses(Diagnostics::checkGrafanaSettings(self::config(['proxy_enabled' => 0]), self::admin(), self::jwtSettings([
+            'auth.jwt' => [
+                'jwk_set_url'        => 'https://old-glpi.example.com/plugins/grafana/front/jwks.php',
+                'url_login'          => 'false',
+                'enable_login_token' => 'false',
+                'username_claim'     => 'email',
+            ],
+        ]), null, self::JWKS));
+
+        $this->assertSame(Diagnostics::ERROR, $statuses['jwt_jwk_set_url']);
+        $this->assertSame(Diagnostics::ERROR, $statuses['jwt_url_login']);
+        $this->assertSame(Diagnostics::ERROR, $statuses['jwt_enable_login_token']);
+        $this->assertSame(Diagnostics::ERROR, $statuses['jwt_username_claim']);
+
+        $off = self::statuses(Diagnostics::checkGrafanaSettings(self::config(['proxy_enabled' => 0]), self::admin(), self::jwtSettings([
+            'auth.jwt' => ['enabled' => 'false'],
+        ]), null, self::JWKS));
+        $this->assertSame(['allow_embedding' => Diagnostics::OK, 'jwt_enabled' => Diagnostics::ERROR], $off);
+    }
+
+    public function testExpectClaims(): void
+    {
+        $check = static fn(string $claims, string $mode = 'per_user'): string => self::statuses(
+            Diagnostics::checkGrafanaSettings(
+                self::config(['proxy_enabled' => 0, 'auth_mode' => $mode]),
+                self::admin(),
+                self::jwtSettings(['auth.jwt' => ['expect_claims' => $claims]]),
+                null,
+                self::JWKS,
+            ),
+        )['jwt_expect_claims'];
+
+        $pinnedSub = '{"iss": "glpi_plugin", "aud": "https://grafana.example.com", "sub": "glpi"}';
+        $this->assertSame(Diagnostics::ERROR, $check($pinnedSub));
+        // Legacy always signs as the same user: a pinned sub is harmless there.
+        $this->assertSame(Diagnostics::OK, $check($pinnedSub, 'legacy'));
+
+        $this->assertSame(Diagnostics::ERROR, $check('{"iss": "glpi_plugin", "aud": "https://other.example.com"}'));
+        $this->assertSame(Diagnostics::ERROR, $check('{"iss": "someone-else", "aud": "https://grafana.example.com"}'));
+        $this->assertSame(Diagnostics::ERROR, $check('{not json'));
+        $this->assertSame(Diagnostics::WARNING, $check(''));
+        $this->assertSame(Diagnostics::WARNING, $check('{"aud": "https://grafana.example.com/"}'));
+    }
+}

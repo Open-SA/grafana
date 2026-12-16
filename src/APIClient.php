@@ -76,10 +76,37 @@ class APIClient extends CommonGLPI
      */
     public function connect()
     {
-        // send connect with http query
-        $data = $this->httpQuery('search', [], 'GET');
+        // /api/user answers for any valid account — /api/search used to be
+        // checked here instead, which reported a working login as failed
+        // whenever the account simply couldn't see any dashboard yet.
+        return $this->getCurrentUser() !== false;
+    }
 
-        return (is_array($data) && count($data) > 0);
+    /**
+     * The configured (dedicated) Grafana account, as Grafana sees it:
+     * login, isGrafanaAdmin, …
+     *
+     * @return array<string, mixed>|false
+     */
+    public function getCurrentUser(): array|false
+    {
+        $data = $this->httpQuery('user');
+
+        return (is_array($data) && isset($data['login'])) ? $data : false;
+    }
+
+    /**
+     * Grafana's effective configuration (grafana.ini plus env overrides),
+     * section => key => value, every value as a string. Requires the
+     * configured account to be a Grafana (server) Admin.
+     *
+     * @return array<string, array<string, string>>|false
+     */
+    public function getAdminSettings(): array|false
+    {
+        $data = $this->httpQuery('admin/settings');
+
+        return is_array($data) ? $data : false;
     }
 
     public function getFolders()

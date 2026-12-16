@@ -1,0 +1,639 @@
+<?php
+
+/**
+ * -------------------------------------------------------------------------
+ * Grafana plugin for GLPI
+ * -------------------------------------------------------------------------
+ *
+ * LICENSE
+ *
+ * This file is part of Grafana.
+ *
+ * Grafana is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * Grafana is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Grafana. If not, see <http://www.gnu.org/licenses/>.
+ * -------------------------------------------------------------------------
+ * @copyright Copyright (C) 2025 by Grafana plugin team.
+ * @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ * @link      https://github.com/Open-Sa/grafana
+ * -------------------------------------------------------------------------
+ */
+
+namespace GlpiPlugin\Grafana;
+
+use CronTask;
+
+/**
+ * Server-side checks behind the config page's Diagnostics tab: confirms
+ * what the Setup guide asked an admin to configure, on the GLPI side and —
+ * through Grafana's own API — on the Grafana side.
+ *
+ * run() gathers the data; every check*() method is a pure function of it,
+ * so the rules can be unit tested without a Grafana instance.
+ *
+ * Each result: id (stable, for tests/JS), group, label, status, detail.
+ */
+final class Diagnostics
+{
+    public const OK      = 'ok';
+    public const INFO    = 'info';
+    public const WARNING = 'warning';
+    public const ERROR   = 'error';
+    public const SKIPPED = 'skipped';
+
+    public const GROUP_GLPI     = 'glpi';
+    public const GROUP_ACCOUNT  = 'account';
+    public const GROUP_SETTINGS = 'settings';
+
+    /**
+     * Header the generated GLPI-side nginx config sets (templates/setup/nginx).
+     */
+    public const PROXY_HEADER = 'X-WEBAUTH-USER';
+
+    /**
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     */
+    public static function run(): array
+    {
+        /** @var array $CFG_GLPI */
+        global $CFG_GLPI;
+
+        $config  = Config::getConfig();
+        $jwksUrl = $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php';
+
+        $results = self::checkGlpiSide($config, Config::getProxySecret(), self::loadSyncCronTask());
+
+        if (!Config::isValid()) {
+            return $results;
+        }
+
+        $client    = new APIClient();
+        $user      = $client->getCurrentUser();
+        $userError = $user === false ? self::errorMessage($client->getLastError()) : null;
+        $user      = $user === false ? null : $user;
+
+        $settings      = null;
+        $settingsError = null;
+        if (!empty($user['isGrafanaAdmin'])) {
+            $settings = $client->getAdminSettings();
+            if ($settings === false) {
+                $settingsError = self::errorMessage($client->getLastError());
+                $settings      = null;
+            }
+        }
+
+        return array_merge(
+            $results,
+            self::checkGrafanaAccount($config, $user, $userError),
+            self::checkGrafanaSettings($config, $user, $settings, $settingsError, $jwksUrl),
+        );
+    }
+
+    /**
+     * @param array<string, mixed>       $config
+     * @param array<string, mixed>|null  $cronTask syncpermissions' glpi_crontasks row, null if not registered
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     */
+    public static function checkGlpiSide(array $config, string $proxySecret, ?array $cronTask): array
+    {
+        $results = [];
+        $g       = self::GROUP_GLPI;
+
+        $missing = [];
+        foreach (['url' => __('Grafana URL', 'grafana'), 'username' => __('Dedicated Grafana user', 'grafana'), 'password' => __('Dedicated Grafana user password', 'grafana')] as $key => $label) {
+            if (empty($config[$key])) {
+                $missing[] = $label;
+            }
+        }
+        $results[] = $missing === []
+            ? self::result('connection_config', $g, __('Connection settings', 'grafana'), self::OK)
+            : self::result(
+                'connection_config',
+                $g,
+                __('Connection settings', 'grafana'),
+                self::ERROR,
+                sprintf(__('Missing in the Connection tab: %s. The Grafana checks below cannot run until they are set.', 'grafana'), implode(', ', $missing)),
+            );
+
+        $context = SetupGuide::getContext($config, $proxySecret, '');
+
+        if ($context['proxy_enabled']) {
+            $results[] = $proxySecret !== ''
+                ? self::result('proxy_secret', $g, __('Proxy shared secret', 'grafana'), self::OK)
+                : self::result(
+                    'proxy_secret',
+                    $g,
+                    __('Proxy shared secret', 'grafana'),
+                    self::ERROR,
+                    __('No secret generated: Grafana cannot tell GLPI\'s requests apart from forged ones. Regenerate it from this tab, then update both web server configs.', 'grafana'),
+                );
+
+            $results[] = $context['proxy_base_url_set']
+                ? self::result('proxy_base_url', $g, __('Proxy base URL', 'grafana'), self::OK, (string) $context['browser_origin'])
+                : self::result(
+                    'proxy_base_url',
+                    $g,
+                    __('Proxy base URL', 'grafana'),
+                    self::WARNING,
+                    __('Empty: dashboards are loaded from the Grafana URL plus the embed path, instead of from GLPI\'s own web server.', 'grafana'),
+                );
+
+            $embedPath = (string) ($config['proxy_embed_path'] ?? '');
+            if ($embedPath === '') {
+                $results[] = self::result(
+                    'proxy_embed_path',
+                    $g,
+                    __('Embed path', 'grafana'),
+                    self::ERROR,
+                    __('Empty: dashboards would be requested from the root of the proxy base URL, outside the nginx location that authenticates them.', 'grafana'),
+                );
+            } elseif ($context['embed_path'] === null) {
+                $results[] = self::result(
+                    'proxy_embed_path',
+                    $g,
+                    __('Embed path', 'grafana'),
+                    self::WARNING,
+                    sprintf(__('"%s" contains characters the Setup guide cannot paste safely into the nginx config; use letters, digits, ".", "_", "~" and "-" only.', 'grafana'), $embedPath),
+                );
+            } else {
+                $results[] = self::result('proxy_embed_path', $g, __('Embed path', 'grafana'), self::OK, $embedPath);
+            }
+        } else {
+            $results[] = self::result(
+                'proxy_disabled',
+                $g,
+                __('Reverse proxy', 'grafana'),
+                self::INFO,
+                __('Disabled: dashboards authenticate with a short-lived token in the iframe URL.', 'grafana'),
+            );
+        }
+
+        if ($context['auth_mode'] === 'per_user') {
+            $results[] = self::checkSyncCronTask($cronTask);
+        }
+
+        return $results;
+    }
+
+    /**
+     * @param array<string, mixed>|null $cronTask
+     *
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string}
+     */
+    public static function checkSyncCronTask(?array $cronTask): array
+    {
+        $label = __('Permission sync automatic action', 'grafana');
+
+        if ($cronTask === null) {
+            return self::result(
+                'sync_crontask',
+                self::GROUP_GLPI,
+                $label,
+                self::ERROR,
+                __('Not registered: reinstall the plugin (Setup > Plugins) to register it.', 'grafana'),
+            );
+        }
+
+        if ((int) ($cronTask['state'] ?? CronTask::STATE_DISABLE) === CronTask::STATE_DISABLE) {
+            return self::result(
+                'sync_crontask',
+                self::GROUP_GLPI,
+                $label,
+                self::ERROR,
+                __('Disabled: GLPI group and profile changes are never pushed to Grafana\'s dashboard permissions.', 'grafana'),
+            );
+        }
+
+        $lastRun = $cronTask['lastrun'] ?? null;
+        if (empty($lastRun)) {
+            return self::result(
+                'sync_crontask',
+                self::GROUP_GLPI,
+                $label,
+                self::WARNING,
+                __('Enabled but it has never run: check that GLPI\'s cron is configured on this server.', 'grafana'),
+            );
+        }
+
+        return self::result(
+            'sync_crontask',
+            self::GROUP_GLPI,
+            $label,
+            self::OK,
+            sprintf(__('Last run: %s', 'grafana'), (string) $lastRun),
+        );
+    }
+
+    /**
+     * @param array<string, mixed>      $config
+     * @param array<string, mixed>|null $user  GET /api/user, null if it failed
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     */
+    public static function checkGrafanaAccount(array $config, ?array $user, ?string $error): array
+    {
+        $g       = self::GROUP_ACCOUNT;
+        $results = [];
+
+        if ($user === null) {
+            $results[] = self::result(
+                'api_login',
+                $g,
+                __('Login to the Grafana API', 'grafana'),
+                self::ERROR,
+                $error ?? __('Unknown error.', 'grafana'),
+            );
+        } else {
+            $results[] = self::result(
+                'api_login',
+                $g,
+                __('Login to the Grafana API', 'grafana'),
+                self::OK,
+                sprintf(__('Logged in as "%s".', 'grafana'), (string) $user['login']),
+            );
+        }
+
+        if (($config['auth_mode'] ?? 'legacy') === 'per_user') {
+            $label = __('Grafana Admin privileges (required by per-user mode)', 'grafana');
+            if ($user === null) {
+                $results[] = self::result('grafana_admin', $g, $label, self::SKIPPED);
+            } elseif (!empty($user['isGrafanaAdmin'])) {
+                $results[] = self::result('grafana_admin', $g, $label, self::OK);
+            } else {
+                $results[] = self::result(
+                    'grafana_admin',
+                    $g,
+                    $label,
+                    self::ERROR,
+                    __('The dedicated user is not a Grafana Admin: it cannot create accounts nor set dashboard permissions for GLPI users.', 'grafana'),
+                );
+            }
+        }
+
+        return $results;
+    }
+
+    /**
+     * Compares Grafana's effective settings with what the Setup guide's
+     * grafana.ini blocks (templates/setup/grafana_ini) ask for.
+     *
+     * @param array<string, mixed>                       $config
+     * @param array<string, mixed>|null                  $user     GET /api/user, null if it failed
+     * @param array<string, array<string, string>>|null  $settings GET /api/admin/settings, null if not read
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     */
+    public static function checkGrafanaSettings(array $config, ?array $user, ?array $settings, ?string $error, string $jwksUrl): array
+    {
+        $g     = self::GROUP_SETTINGS;
+        $label = __('Grafana settings', 'grafana');
+
+        if ($user === null) {
+            return [self::result('settings_read', $g, $label, self::SKIPPED)];
+        }
+
+        if (empty($user['isGrafanaAdmin'])) {
+            return [self::result(
+                'settings_read',
+                $g,
+                $label,
+                self::SKIPPED,
+                __('Reading Grafana\'s settings requires the dedicated user to be a Grafana Admin. Check grafana.ini by hand against the Setup guide.', 'grafana'),
+            )];
+        }
+
+        if ($settings === null) {
+            return [self::result(
+                'settings_read',
+                $g,
+                $label,
+                self::WARNING,
+                $error ?? __('Unknown error.', 'grafana'),
+            )];
+        }
+
+        $results = [];
+
+        $results[] = self::isTrue($settings, 'security', 'allow_embedding')
+            ? self::result('allow_embedding', $g, '[security] allow_embedding', self::OK)
+            : self::result(
+                'allow_embedding',
+                $g,
+                '[security] allow_embedding',
+                self::ERROR,
+                __('Must be true, or browsers refuse to show Grafana inside GLPI\'s iframe.', 'grafana'),
+            );
+
+        $context = SetupGuide::getContext($config, '', $jwksUrl);
+
+        if ($context['proxy_enabled']) {
+            return array_merge($results, self::checkProxySettings($settings, $context));
+        }
+
+        return array_merge($results, self::checkJwtSettings($settings, $context));
+    }
+
+    /**
+     * @param array<string, array<string, string>> $settings
+     * @param array<string, mixed>                 $context  SetupGuide::getContext()
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     */
+    private static function checkProxySettings(array $settings, array $context): array
+    {
+        $g       = self::GROUP_SETTINGS;
+        $results = [];
+
+        if (!self::isTrue($settings, 'auth.proxy', 'enabled')) {
+            // Nothing else in [auth.proxy] matters until it's on.
+            return [self::result(
+                'proxy_enabled',
+                $g,
+                '[auth.proxy] enabled',
+                self::ERROR,
+                __('Must be true: Grafana ignores the user header GLPI\'s web server sends, so every dashboard shows Grafana\'s login page.', 'grafana'),
+            )];
+        }
+        $results[] = self::result('proxy_enabled', $g, '[auth.proxy] enabled', self::OK);
+
+        $headerName = self::setting($settings, 'auth.proxy', 'header_name');
+        $results[]  = strcasecmp($headerName, self::PROXY_HEADER) === 0
+            ? self::result('proxy_header_name', $g, '[auth.proxy] header_name', self::OK, $headerName)
+            : self::result(
+                'proxy_header_name',
+                $g,
+                '[auth.proxy] header_name',
+                self::ERROR,
+                sprintf(__('Is "%1$s", but GLPI\'s web server sends the user in "%2$s".', 'grafana'), $headerName, self::PROXY_HEADER),
+            );
+
+        $headerProperty = self::setting($settings, 'auth.proxy', 'header_property');
+        $results[]      = $headerProperty === 'username'
+            ? self::result('proxy_header_property', $g, '[auth.proxy] header_property', self::OK, $headerProperty)
+            : self::result(
+                'proxy_header_property',
+                $g,
+                '[auth.proxy] header_property',
+                self::ERROR,
+                sprintf(__('Is "%s", but GLPI sends a Grafana login: it must be "username".', 'grafana'), $headerProperty),
+            );
+
+        $results[] = self::isTrue($settings, 'auth.proxy', 'auto_sign_up')
+            ? self::result(
+                'proxy_auto_sign_up',
+                $g,
+                '[auth.proxy] auto_sign_up',
+                self::WARNING,
+                __('Is true: Grafana creates an account for any name it receives in the header. The plugin creates accounts itself, so set it to false.', 'grafana'),
+            )
+            : self::result('proxy_auto_sign_up', $g, '[auth.proxy] auto_sign_up', self::OK);
+
+        $whitelist = self::setting($settings, 'auth.proxy', 'whitelist');
+        $results[] = $whitelist !== ''
+            ? self::result('proxy_whitelist', $g, '[auth.proxy] whitelist', self::OK, $whitelist)
+            : self::result(
+                'proxy_whitelist',
+                $g,
+                '[auth.proxy] whitelist',
+                self::WARNING,
+                __('Empty: Grafana accepts the user header from any IP. The shared secret still protects it, but restricting it to the web server in front of Grafana adds a second barrier.', 'grafana'),
+            );
+
+        $results[] = self::checkLiveOrigins($settings, $context);
+
+        return $results;
+    }
+
+    /**
+     * Grafana Live rejects websockets whose Origin isn't Grafana's own
+     * root_url (or listed in allowed_origins) with a bare 400 — the
+     * production failure that cost the most to track down.
+     *
+     * @param array<string, array<string, string>> $settings
+     * @param array<string, mixed>                 $context
+     *
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string}
+     */
+    private static function checkLiveOrigins(array $settings, array $context): array
+    {
+        $g             = self::GROUP_SETTINGS;
+        $label         = '[live] allowed_origins';
+        $browserOrigin = $context['browser_origin'];
+
+        if ($browserOrigin === null) {
+            return self::result('live_allowed_origins', $g, $label, self::SKIPPED);
+        }
+
+        // root_url may still hold Grafana's %(protocol)s-style placeholders
+        // (its default does): fall back to the URL GLPI is configured with.
+        $rootOrigin = SetupGuide::origin(self::setting($settings, 'server', 'root_url'))
+            ?? SetupGuide::origin((string) $context['grafana_url']);
+        if ($rootOrigin !== null && strcasecmp($rootOrigin, $browserOrigin) === 0) {
+            return self::result(
+                'live_allowed_origins',
+                $g,
+                $label,
+                self::OK,
+                __('Not needed: dashboards are loaded from Grafana\'s own origin.', 'grafana'),
+            );
+        }
+
+        $allowed = array_filter(array_map(
+            static fn(string $origin): string => rtrim(trim($origin), '/'),
+            preg_split('/[\s,]+/', self::setting($settings, 'live', 'allowed_origins')) ?: [],
+        ));
+        foreach ($allowed as $origin) {
+            if ($origin === '*' || strcasecmp($origin, $browserOrigin) === 0) {
+                return self::result('live_allowed_origins', $g, $label, self::OK, implode(', ', $allowed));
+            }
+        }
+
+        return self::result(
+            'live_allowed_origins',
+            $g,
+            $label,
+            self::ERROR,
+            sprintf(__('Must include "%s": without it every Grafana Live websocket (live panels, streaming) fails with a bare 400.', 'grafana'), $browserOrigin),
+        );
+    }
+
+    /**
+     * @param array<string, array<string, string>> $settings
+     * @param array<string, mixed>                 $context
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string}>
+     */
+    private static function checkJwtSettings(array $settings, array $context): array
+    {
+        $g = self::GROUP_SETTINGS;
+
+        if (!self::isTrue($settings, 'auth.jwt', 'enabled')) {
+            return [self::result(
+                'jwt_enabled',
+                $g,
+                '[auth.jwt] enabled',
+                self::ERROR,
+                __('Must be true: Grafana ignores the token in the dashboard URL, so every dashboard shows Grafana\'s login page.', 'grafana'),
+            )];
+        }
+        $results = [self::result('jwt_enabled', $g, '[auth.jwt] enabled', self::OK)];
+
+        $jwkSetUrl = self::setting($settings, 'auth.jwt', 'jwk_set_url');
+        $jwksUrl   = (string) $context['jwks_url'];
+        $results[] = $jwkSetUrl === $jwksUrl
+            ? self::result('jwt_jwk_set_url', $g, '[auth.jwt] jwk_set_url', self::OK, $jwkSetUrl)
+            : self::result(
+                'jwt_jwk_set_url',
+                $g,
+                '[auth.jwt] jwk_set_url',
+                self::ERROR,
+                sprintf(__('Is "%1$s", but this GLPI publishes its keys at "%2$s".', 'grafana'), $jwkSetUrl, $jwksUrl),
+            );
+
+        foreach (
+            [
+                'url_login'          => __('Must be true: the plugin passes the token as the auth_token URL parameter.', 'grafana'),
+                'enable_login_token' => __('Must be true, or Grafana does not keep the session the token opened and the dashboard\'s panels fail to load.', 'grafana'),
+            ] as $key => $hint
+        ) {
+            $results[] = self::isTrue($settings, 'auth.jwt', $key)
+                ? self::result('jwt_' . $key, $g, '[auth.jwt] ' . $key, self::OK)
+                : self::result('jwt_' . $key, $g, '[auth.jwt] ' . $key, self::ERROR, $hint);
+        }
+
+        $usernameClaim = self::setting($settings, 'auth.jwt', 'username_claim');
+        $results[]     = $usernameClaim === 'sub'
+            ? self::result('jwt_username_claim', $g, '[auth.jwt] username_claim', self::OK, $usernameClaim)
+            : self::result(
+                'jwt_username_claim',
+                $g,
+                '[auth.jwt] username_claim',
+                self::ERROR,
+                sprintf(__('Is "%s", but the plugin puts the Grafana login in the "sub" claim.', 'grafana'), $usernameClaim),
+            );
+
+        $results[] = self::checkExpectClaims(self::setting($settings, 'auth.jwt', 'expect_claims'), $context);
+
+        return $results;
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     *
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string}
+     */
+    private static function checkExpectClaims(string $raw, array $context): array
+    {
+        $g     = self::GROUP_SETTINGS;
+        $label = '[auth.jwt] expect_claims';
+        $claims = $raw === '' ? [] : json_decode($raw, true);
+
+        if (!is_array($claims)) {
+            return self::result('jwt_expect_claims', $g, $label, self::ERROR, sprintf(__('"%s" is not valid JSON.', 'grafana'), $raw));
+        }
+
+        if (array_key_exists('sub', $claims) && $context['auth_mode'] === 'per_user') {
+            return self::result(
+                'jwt_expect_claims',
+                $g,
+                $label,
+                self::ERROR,
+                __('Pins "sub": in per-user mode it changes with every GLPI user, so every user but that one is rejected. Remove it.', 'grafana'),
+            );
+        }
+
+        $grafanaUrl = (string) $context['grafana_url'];
+        if (array_key_exists('aud', $claims) && rtrim((string) $claims['aud'], '/') !== $grafanaUrl) {
+            return self::result(
+                'jwt_expect_claims',
+                $g,
+                $label,
+                self::ERROR,
+                sprintf(__('Expects "aud" = "%1$s", but the plugin issues tokens for "%2$s" (the Grafana URL).', 'grafana'), (string) $claims['aud'], $grafanaUrl),
+            );
+        }
+
+        if (array_key_exists('iss', $claims) && $claims['iss'] !== Token::ISSUER) {
+            return self::result(
+                'jwt_expect_claims',
+                $g,
+                $label,
+                self::ERROR,
+                sprintf(__('Expects "iss" = "%1$s", but the plugin issues tokens as "%2$s".', 'grafana'), (string) $claims['iss'], Token::ISSUER),
+            );
+        }
+
+        if (!array_key_exists('aud', $claims) || !array_key_exists('iss', $claims)) {
+            return self::result(
+                'jwt_expect_claims',
+                $g,
+                $label,
+                self::WARNING,
+                sprintf(__('Recommended: {"iss": "%1$s", "aud": "%2$s"}, so Grafana rejects tokens not issued by this plugin for this Grafana.', 'grafana'), Token::ISSUER, $grafanaUrl),
+            );
+        }
+
+        return self::result('jwt_expect_claims', $g, $label, self::OK, $raw);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private static function loadSyncCronTask(): ?array
+    {
+        $task = new CronTask();
+        if (!$task->getFromDBbyName(PermissionSync::class, 'syncpermissions')) {
+            return null;
+        }
+
+        return $task->fields;
+    }
+
+    /**
+     * @param array<string, mixed> $lastError APIClient::getLastError()
+     */
+    private static function errorMessage(array $lastError): string
+    {
+        return (string) ($lastError['exception'] ?? __('Unknown error.', 'grafana'));
+    }
+
+    /**
+     * @param array<string, array<string, string>> $settings
+     */
+    private static function setting(array $settings, string $section, string $key): string
+    {
+        return trim((string) ($settings[$section][$key] ?? ''));
+    }
+
+    /**
+     * @param array<string, array<string, string>> $settings
+     */
+    private static function isTrue(array $settings, string $section, string $key): bool
+    {
+        return strtolower(self::setting($settings, $section, $key)) === 'true';
+    }
+
+    /**
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string}
+     */
+    private static function result(string $id, string $group, string $label, string $status, ?string $detail = null): array
+    {
+        return [
+            'id'     => $id,
+            'group'  => $group,
+            'label'  => $label,
+            'status' => $status,
+            'detail' => $detail,
+        ];
+    }
+}
