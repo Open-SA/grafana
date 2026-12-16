@@ -119,19 +119,9 @@ class Config extends CommonDBTM
         }
 
         $current_config = self::getConfig();
-        $is_valid       = self::isValid();
-        $api_status     = null;
-        $last_error     = null;
 
-        if ($is_valid) {
-            $apiclient  = new APIClient();
-            $api_status = $apiclient->status();
-            $error      = $apiclient->getLastError();
-            if (count($error)) {
-                $last_error = $error;
-            }
-        }
-
+        // Grafana itself is only queried by the Diagnostics tab, on demand
+        // (ajax/diagnostics.php) — not on every load of this page.
         $jwks_url     = $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php';
         $proxy_secret = self::getProxySecret();
 
@@ -143,9 +133,8 @@ class Config extends CommonDBTM
             'setup'           => SetupGuide::getContext($current_config, $proxy_secret, $jwks_url),
             'crontasks_url'   => CronTask::getSearchURL(),
             'log_dir'         => GLPI_LOG_DIR,
-            'is_valid'        => $is_valid,
-            'api_status'      => $api_status,
-            'last_error'      => $last_error,
+            'is_valid'        => self::isValid(),
+            'diagnostics_url' => $CFG_GLPI['root_doc'] . '/plugins/grafana/ajax/diagnostics.php',
             'dashboards_url'  => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/dashboards.php',
             'rights_url'      => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/rights.php',
             'url_params_pool' => self::getUrlParamsPool(),

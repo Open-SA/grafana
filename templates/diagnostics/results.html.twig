@@ -1,0 +1,97 @@
+{#
+ # -------------------------------------------------------------------------
+ # Grafana plugin for GLPI
+ # -------------------------------------------------------------------------
+ #
+ # LICENSE
+ #
+ # This file is part of Grafana.
+ #
+ # Grafana is free software; you can redistribute it and/or modify
+ # it under the terms of the GNU General Public License as published by
+ # the Free Software Foundation; either version 2 of the License, or
+ # (at your option) any later version.
+ #
+ # Grafana is distributed in the hope that it will be useful,
+ # but WITHOUT ANY WARRANTY; without even the implied warranty of
+ # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ # GNU General Public License for more details.
+ #
+ # You should have received a copy of the GNU General Public License
+ # along with Grafana. If not, see <http://www.gnu.org/licenses/>.
+ # -------------------------------------------------------------------------
+ # @copyright Copyright (C) 2025 by Grafana plugin team.
+ # @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ # @link      https://github.com/Open-Sa/grafana
+ # -------------------------------------------------------------------------
+ #}
+
+{#
+ # Diagnostics tab results — fetched by public/js/grafana.js from
+ # ajax/diagnostics.php and inserted as-is into the config page.
+ #
+ # Variables:
+ #   results        list       Diagnostics::run() results (id, group, label, status, detail, hint)
+ #   groups         array      group => translated title, in display order
+ #   status_labels  array      status => translated label
+ #   status_icons   array      status => Tabler icon classes
+ #   checked_at     string     When the checks ran
+ #   browser        array|null Diagnostics::browserContext(): what the JS needs
+ #                             to run the "pending" browser-side checks
+ #}
+
+{% set icons = status_icons %}
+{% set errors   = results|filter(r => r.status == 'error')|length %}
+{% set warnings = results|filter(r => r.status == 'warning')|length %}
+
+{# The data attribute tells the JS this is our fragment, not a login page
+   or an error page GLPI answered with instead. #}
+<div class="grafana-diagnostics" data-grafana-diagnostics
+     {% if browser %}data-browser="{{ browser|json_encode }}"{% endif %}>
+    {# Recomputed by the JS once the browser-side checks are done. #}
+    <div class="alert alert-{{ errors ? 'danger' : (warnings ? 'warning' : 'success') }} d-flex align-items-center" data-grafana-summary>
+        <div class="flex-grow-1" data-grafana-summary-text>
+            {% if errors or warnings %}
+                {{ __('Errors: %1$d — warnings: %2$d.', 'grafana')|format(errors, warnings) }}
+            {% else %}
+                {{ __('No problems found.', 'grafana') }}
+            {% endif %}
+        </div>
+        <small class="text-muted">{{ __('Checked at %s', 'grafana')|format(checked_at) }}</small>
+    </div>
+
+    {% for group, title in groups %}
+        {% set rows = results|filter(r => r.group == group) %}
+        {% if rows|length %}
+            <h4 class="mt-3">{{ title }}</h4>
+            <ul class="list-unstyled mb-0">
+                {% for row in rows %}
+                    <li class="d-flex align-items-start gap-2 py-2 border-bottom" data-diagnostic="{{ row.id }}" data-status="{{ row.status }}">
+                        <i class="ti {{ icons[row.status] ?? icons.skipped }} fs-2" aria-hidden="true"></i>
+                        <div data-grafana-diagnostic-body>
+                            <span class="visually-hidden">{{ status_labels[row.status] ?? row.status }}:</span>
+                            <strong class="{{ row.status in ['na', 'skipped'] ? 'text-muted' }}">{{ row.label }}</strong>
+                            {% if row.detail %}
+                                <div class="text-muted">{{ row.detail }}</div>
+                            {% endif %}
+                            {% if row.hint %}
+                                <div class="mt-1">
+                                    <i class="ti ti-bulb text-warning" aria-hidden="true"></i>
+                                    {{ row.hint }}
+                                </div>
+                            {% endif %}
+                        </div>
+                    </li>
+                {% endfor %}
+            </ul>
+            {# Not when the settings couldn't even be read (settings_read). #}
+            {% if group == 'settings' and rows|filter(r => r.status in ['error', 'warning'] and r.id != 'settings_read')|length %}
+                <div class="alert alert-info mt-2 mb-0">
+                    <i class="ti ti-bulb" aria-hidden="true"></i>
+                    {{ __('These are the settings Grafana is actually running with. If grafana.ini already looks right: Grafana may not have been restarted since, it may be reading another grafana.ini (see the --config of its service), or a GF_<SECTION>_<KEY> environment variable may be overriding it (common in Docker).', 'grafana') }}
+                    <a href="#setup" data-grafana-open-tab="setup">{{ __('Open the Setup guide', 'grafana') }}</a>
+                </div>
+            {% endif %}
+        {% endif %}
+    {% endfor %}
+</div>

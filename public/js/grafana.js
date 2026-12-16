@@ -48,6 +48,68 @@ function grafanaHighlightJson(pre) {
       );
 }
 
+/**
+ * printf-style %s, %d and %1$s placeholders, as in the plugin's translated
+ * strings (Diagnostics::getBrowserMessages()).
+ */
+function grafanaFormat(text, args) {
+   var next = 0;
+   return String(text).replace(/%(?:(\d+)\$)?[sd]/g, function(match, position) {
+      var value = position ? args[position - 1] : args[next++];
+      return value === undefined ? match : String(value);
+   });
+}
+
+/**
+ * What the browser-side request to <embed path>/api/user says about the
+ * proxy chain (Diagnostics::checkBrowserSide()). An auth_request rejection
+ * comes from nginx itself (HTML); Grafana's own answers are JSON — that's
+ * what tells "GLPI's side rejected it" from "Grafana did".
+ *
+ * @param {{type: string, status: number, isJson: boolean, login: ?string}} answer
+ *        type is "opaqueredirect" for a redirect (fetch with redirect: "manual")
+ * @param {?string} expectedLogin null in per-user mode before the admin's
+ *        first dashboard: auth_check links their account on this request
+ * @returns {{status: string, key: string, args: Array}} key: a message of
+ *          Diagnostics::getBrowserMessages()
+ */
+function grafanaClassifyProxyAnswer(answer, expectedLogin) {
+   var code = answer.status;
+
+   if (answer.type === 'opaqueredirect') {
+      return {status: 'error', key: 'redirect', args: []};
+   }
+   if (code >= 200 && code < 300) {
+      if (!answer.isJson || typeof answer.login !== 'string') {
+         return {status: 'error', key: 'not_grafana', args: [code]};
+      }
+      if (expectedLogin === null) {
+         return {status: 'ok', key: 'user_ok_new', args: [answer.login]};
+      }
+      return answer.login === expectedLogin
+         ? {status: 'ok', key: 'user_ok', args: [answer.login]}
+         : {status: 'warning', key: 'user_mismatch', args: [answer.login, expectedLogin]};
+   }
+   if (code === 401 || code === 403) {
+      if (answer.isJson) {
+         return {status: 'error', key: 'grafana_rejected', args: [code]};
+      }
+      return {status: 'error', key: code === 401 ? 'auth_401' : 'auth_403', args: []};
+   }
+   if (code === 404) {
+      return answer.isJson
+         ? {status: 'error', key: 'grafana_404', args: []}
+         : {status: 'error', key: 'not_grafana', args: [code]};
+   }
+   if (code === 500) {
+      return {status: 'error', key: 'server_error', args: []};
+   }
+   if (code === 502 || code === 503 || code === 504) {
+      return {status: 'error', key: 'gateway', args: [code]};
+   }
+   return {status: 'warning', key: 'unexpected', args: [code]};
+}
+
 $(function() {
 
    // do like a jquery toggle but based on a parameter
@@ -217,6 +279,241 @@ $(function() {
             sessionStorage.setItem(key, value);
          }
       } catch (e) {}
+   }
+
+   // Diagnostics tab: the checks call Grafana's API (a few seconds at worst
+   // when it doesn't answer), so they run when the tab is first opened and
+   // from its button — never on every load of the config page.
+   var diagnostics       = document.getElementById('grafana_diagnostics');
+   var diagnosticsTabBtn = document.getElementById('grafana-tab-diagnostics-btn');
+   var diagnosticsRan    = false;
+
+   function grafanaDiagnosticsMessage(className, text, withSpinner) {
+      var box = document.createElement('div');
+      box.className = className;
+      if (withSpinner) {
+         var spinner = document.createElement('span');
+         spinner.className = 'spinner-border spinner-border-sm me-2';
+         spinner.setAttribute('aria-hidden', 'true');
+         box.appendChild(spinner);
+      }
+      box.appendChild(document.createTextNode(text));
+      return box;
+   }
+
+   // Browser-side checks (Diagnostics::checkBrowserSide()): rendered as
+   // "pending" by the server, run here with the admin's own GLPI session,
+   // through the same web server path a dashboard's iframe takes.
+   var GRAFANA_WS_TIMEOUT = 8; // seconds
+
+   function grafanaSetDiagnostic(root, ctx, id, status, detail, hint) {
+      var row = root.querySelector('[data-diagnostic="' + id + '"]');
+      if (!row) {
+         return;
+      }
+      row.dataset.status = status;
+      row.querySelector('i.ti').className = 'ti ' + (ctx.status_icons[status] || '') + ' fs-2';
+
+      var body = row.querySelector('[data-grafana-diagnostic-body]');
+      body.querySelector('.visually-hidden').textContent = (ctx.status_labels[status] || status) + ':';
+      body.querySelector('strong').className = (status === 'skipped' || status === 'na') ? 'text-muted' : '';
+      body.querySelectorAll(':scope > div').forEach(function(div) { div.remove(); });
+
+      if (detail) {
+         var detailDiv = document.createElement('div');
+         detailDiv.className = 'text-muted';
+         detailDiv.textContent = detail;
+         body.appendChild(detailDiv);
+      }
+      if (hint) {
+         var hintDiv  = document.createElement('div');
+         var hintIcon = document.createElement('i');
+         hintDiv.className  = 'mt-1';
+         hintIcon.className = 'ti ti-bulb text-warning';
+         hintIcon.setAttribute('aria-hidden', 'true');
+         hintDiv.appendChild(hintIcon);
+         hintDiv.appendChild(document.createTextNode(' ' + hint));
+         body.appendChild(hintDiv);
+      }
+   }
+
+   function grafanaUpdateDiagnosticsSummary(root, ctx) {
+      var errors   = root.querySelectorAll('[data-diagnostic][data-status="error"]').length;
+      var warnings = root.querySelectorAll('[data-diagnostic][data-status="warning"]').length;
+      var summary  = root.querySelector('[data-grafana-summary]');
+
+      summary.classList.remove('alert-danger', 'alert-warning', 'alert-success');
+      summary.classList.add(errors ? 'alert-danger' : (warnings ? 'alert-warning' : 'alert-success'));
+      root.querySelector('[data-grafana-summary-text]').textContent = (errors || warnings)
+         ? grafanaFormat(ctx.messages.summary_problems, [errors, warnings])
+         : ctx.messages.summary_ok;
+   }
+
+   // fetch() can only read the answer of a same-origin URL; GLPI's session
+   // cookie only goes along with it there anyway.
+   function grafanaProbeProxyUser(ctx) {
+      if (new URL(ctx.user_url, window.location.href).origin !== window.location.origin) {
+         return Promise.resolve({status: 'skipped', key: 'cross_origin', args: [ctx.user_url]});
+      }
+
+      return fetch(ctx.user_url, {
+         credentials: 'same-origin',
+         redirect: 'manual',
+         cache: 'no-store',
+         headers: {'Accept': 'application/json'},
+      }).then(function(response) {
+         var isJson = (response.headers.get('content-type') || '').indexOf('json') !== -1;
+         var body   = isJson ? response.json().catch(function() { return null; }) : Promise.resolve(null);
+
+         return body.then(function(data) {
+            return grafanaClassifyProxyAnswer({
+               type:   response.type,
+               status: response.status,
+               isJson: isJson && data !== null,
+               login:  data && typeof data.login === 'string' ? data.login : null,
+            }, ctx.expected_login);
+         });
+      }, function(error) {
+         return {status: 'error', key: 'network', args: [error.message]};
+      });
+   }
+
+   // Browsers don't expose why a websocket failed (status, Origin check…):
+   // only whether it opened.
+   function grafanaProbeLiveWebsocket(ctx) {
+      return new Promise(function(resolve) {
+         var socket = null;
+         var done   = false;
+         var timer  = null;
+
+         function finish(outcome) {
+            if (done) {
+               return;
+            }
+            done = true;
+            clearTimeout(timer);
+            if (socket) {
+               socket.onopen = socket.onerror = socket.onclose = null;
+               try { socket.close(); } catch (e) {}
+            }
+            resolve(outcome);
+         }
+
+         timer = setTimeout(function() {
+            finish({status: 'warning', key: 'ws_timeout', args: [GRAFANA_WS_TIMEOUT]});
+         }, GRAFANA_WS_TIMEOUT * 1000);
+
+         try {
+            socket = new WebSocket(ctx.ws_url);
+         } catch (e) {
+            // eg. a ws:// URL from an https:// page
+            finish({status: 'error', key: 'ws_failed', args: []});
+            return;
+         }
+         socket.onopen = function() {
+            finish({status: 'ok', key: 'ws_ok', args: []});
+         };
+         socket.onerror = socket.onclose = function() {
+            finish({status: 'error', key: 'ws_failed', args: []});
+         };
+      });
+   }
+
+   function grafanaRunBrowserChecks(root) {
+      var ctx = null;
+      try { ctx = JSON.parse(root.dataset.browser || 'null'); } catch (e) {}
+      var userRow = root.querySelector('[data-diagnostic="browser_proxy_user"]');
+      if (!ctx || !userRow || userRow.dataset.status !== 'pending') {
+         return;
+      }
+
+      function report(id, outcome) {
+         grafanaSetDiagnostic(
+            root,
+            ctx,
+            id,
+            outcome.status,
+            grafanaFormat(ctx.messages[outcome.key] || outcome.key, outcome.args),
+            ctx.messages[outcome.key + '_hint'] || null
+         );
+      }
+
+      grafanaProbeProxyUser(ctx)
+         .then(function(outcome) {
+            report('browser_proxy_user', outcome);
+            // Same auth_request path: it would fail for the same reason.
+            // Cross-origin is only unreadable for fetch(), not for websockets.
+            if (outcome.status !== 'ok' && outcome.key !== 'cross_origin') {
+               report('browser_live_ws', {status: 'skipped', key: 'ws_skipped', args: []});
+               return null;
+            }
+            return grafanaProbeLiveWebsocket(ctx).then(function(wsOutcome) {
+               report('browser_live_ws', wsOutcome);
+            });
+         })
+         .finally(function() {
+            grafanaUpdateDiagnosticsSummary(root, ctx);
+         });
+   }
+
+   function grafanaRunDiagnostics() {
+      var button  = document.getElementById('grafana_diagnostics_run');
+      var results = document.getElementById('grafana_diagnostics_results');
+
+      diagnosticsRan  = true;
+      button.disabled = true;
+      results.setAttribute('aria-busy', 'true');
+      results.replaceChildren(grafanaDiagnosticsMessage('text-muted', diagnostics.dataset.runningLabel, true));
+
+      fetch(diagnostics.dataset.url, {
+         credentials: 'same-origin',
+         headers: {'X-Requested-With': 'XMLHttpRequest'},
+      })
+         .then(function(response) {
+            if (!response.ok) {
+               throw new Error(diagnostics.dataset.failedLabel + ' (HTTP ' + response.status + ').');
+            }
+            return response.text();
+         })
+         .then(function(html) {
+            // An expired session answers with GLPI's login page, not an error
+            // code. DOMParser keeps any <script> in an unexpected answer
+            // inert, and only our own marked node is inserted.
+            var parsed = new DOMParser().parseFromString(html, 'text/html');
+            var node   = parsed.querySelector('[data-grafana-diagnostics]');
+            if (!node) {
+               throw new Error(diagnostics.dataset.unexpectedLabel);
+            }
+            results.replaceChildren(document.importNode(node, true));
+            grafanaRunBrowserChecks(results.querySelector('[data-grafana-diagnostics]'));
+         })
+         .catch(function(error) {
+            results.replaceChildren(grafanaDiagnosticsMessage('alert alert-danger', error.message, false));
+         })
+         .finally(function() {
+            button.disabled = false;
+            results.removeAttribute('aria-busy');
+         });
+   }
+
+   // Links from one config tab to another (eg. a diagnostics hint pointing
+   // to the Setup guide): a plain #hash link would not switch tabs.
+   $(document).on('click', '[data-grafana-open-tab]', function(event) {
+      var target = document.querySelector('#grafana-config-tabs [data-bs-target="#grafana-tab-' + this.dataset.grafanaOpenTab + '"]');
+      if (target) {
+         event.preventDefault();
+         bootstrap.Tab.getOrCreateInstance(target).show();
+         target.scrollIntoView({block: 'nearest'});
+      }
+   });
+
+   if (diagnostics && diagnosticsTabBtn) {
+      diagnosticsTabBtn.addEventListener('shown.bs.tab', function() {
+         if (!diagnosticsRan) {
+            grafanaRunDiagnostics();
+         }
+      });
+      document.getElementById('grafana_diagnostics_run').addEventListener('click', grafanaRunDiagnostics);
    }
 
    if (configPage) {

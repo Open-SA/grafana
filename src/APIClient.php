@@ -76,10 +76,95 @@ class APIClient extends CommonGLPI
      */
     public function connect()
     {
-        // send connect with http query
-        $data = $this->httpQuery('search', [], 'GET');
+        // /api/user answers for any valid account — /api/search used to be
+        // checked here instead, which reported a working login as failed
+        // whenever the account simply couldn't see any dashboard yet.
+        return $this->getCurrentUser() !== false;
+    }
 
-        return (is_array($data) && count($data) > 0);
+    /**
+     * The configured (dedicated) Grafana account, as Grafana sees it:
+     * login, isGrafanaAdmin, …
+     *
+     * @return array<string, mixed>|false
+     */
+    public function getCurrentUser(): array|false
+    {
+        $data = $this->httpQuery('user');
+
+        return (is_array($data) && isset($data['login'])) ? $data : false;
+    }
+
+    /**
+     * GET /api/user the way an attacker reaching the Grafana URL directly
+     * would: no Authorization, no cookies, no proxy shared secret — only the
+     * auth proxy's user header, set to $login. Grafana must not log anyone
+     * in from it (Diagnostics' anti-spoofing check).
+     *
+     * $login must be an existing account (the dedicated user's own login),
+     * so that even a Grafana with auth.proxy auto_sign_up on can't be made to
+     * create one by this check. Not routed through httpQuery(): an expected
+     * 401 is not an error to log, and no credential may be attached.
+     *
+     * @return array{http_code: int, login: ?string}|false false if Grafana
+     *         could not be reached at all (see getLastError())
+     */
+    public function getUserWithForgedProxyHeader(string $headerName, string $login): array|false
+    {
+        $base_uri = $this->getAPIBaseUri();
+        if (!Toolbox::isUrlSafe($base_uri)) {
+            $this->last_error = [
+                'title'     => 'Grafana API error',
+                'exception' => __('Configured Grafana URL is not allowed by the URL allow-list.', 'grafana'),
+                'reason'    => 'url_not_allowed',
+            ];
+
+            return false;
+        }
+
+        try {
+            $response = (new Guzzle_Client(['base_uri' => $base_uri]))->request('GET', 'user', [
+                'allow_redirects' => false,
+                'http_errors'     => false,
+                'timeout'         => 5,
+                'connect_timeout' => 2,
+                'headers'         => [
+                    'Accept'    => 'application/json',
+                    $headerName => $login,
+                ],
+            ]);
+        } catch (GuzzleException $e) {
+            $this->last_error = [
+                'title'     => 'Grafana API error',
+                'exception' => $e->getMessage(),
+            ];
+            if ($e instanceof RequestException || $e instanceof ConnectException) {
+                $this->last_error['curl_errno'] = $e->getHandlerContext()['errno'] ?? null;
+            }
+
+            return false;
+        }
+
+        $data = json_decode((string) $response->getBody(), true);
+
+        return [
+            'http_code' => $response->getStatusCode(),
+            'login'     => is_array($data) && isset($data['login']) ? (string) $data['login'] : null,
+        ];
+    }
+
+    /**
+     * Grafana's effective configuration (grafana.ini plus env overrides),
+     * section => key => value, every value as a string. Requires the
+     * configured account to be a Grafana (server) Admin.
+     *
+     * @return array<string, array<string, string>>|false
+     */
+    public function getAdminSettings(): array|false
+    {
+        $data = $this->httpQuery('admin/settings');
+
+        return is_array($data) ? $data : false;
     }
 
     public function getFolders()
@@ -204,6 +289,7 @@ class APIClient extends CommonGLPI
             $this->last_error = [
                 'title'     => 'Grafana API error',
                 'exception' => __('Configured Grafana URL is not allowed by the URL allow-list.', 'grafana'),
+                'reason'    => 'url_not_allowed',
             ];
             PluginLog::error(sprintf('%s %s rejected: %s', $method, $resource, $this->last_error['exception']));
 
@@ -229,12 +315,19 @@ class APIClient extends CommonGLPI
                 'params'    => $safe_params,
             ];
 
+            // cURL's error number (6 = DNS, 7 = refused, 28 = timeout, 60 =
+            // untrusted certificate…) — what Diagnostics turns into a hint.
+            if ($e instanceof RequestException || $e instanceof ConnectException) {
+                $this->last_error['curl_errno'] = $e->getHandlerContext()['errno'] ?? null;
+            }
+
             if ($e instanceof RequestException) {
                 $this->last_error['request'] = Message::toString(self::withoutHeaders($e->getRequest()));
 
                 if ($e->hasResponse()) {
                     $response                     = $e->getResponse();
-                    $this->last_error['response'] = Message::toString(self::withoutHeaders($response));
+                    $this->last_error['response']  = Message::toString(self::withoutHeaders($response));
+                    $this->last_error['http_code'] = $response->getStatusCode();
 
                     // session with grafana ko, unset our token
                     if ($response->getStatusCode() == 401) {
@@ -274,6 +367,8 @@ class APIClient extends CommonGLPI
                 'title'     => 'Grafana API error',
                 'exception' => 'Response is not valid JSON — possible proxy or authentication page intercepting the request',
                 'response'  => substr($json, 0, 500),
+                // A 3xx lands here too: redirects aren't followed.
+                'http_code' => $http_code,
             ];
             PluginLog::error(sprintf('%s %s failed: %s', $method, $resource, $this->last_error['exception']));
 
