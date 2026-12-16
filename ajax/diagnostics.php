@@ -43,4 +43,4 @@ Session::checkRight('config', UPDATE);
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store');
 
-echo Diagnostics::render(Diagnostics::run());
+echo Diagnostics::render(Diagnostics::run(), null, Diagnostics::browserContext());

@@ -468,6 +468,105 @@ final class DiagnosticsTest extends TestCase
         $this->assertSame([Diagnostics::WARNING, 'Connection refused', 'Is it up?'], [$unreachable['status'], $unreachable['detail'], $unreachable['hint']]);
     }
 
+    public function testBrowserSideRows(): void
+    {
+        $this->assertSame(
+            ['browser_proxy_user' => Diagnostics::PENDING, 'browser_live_ws' => Diagnostics::PENDING],
+            self::statuses(Diagnostics::checkBrowserSide(self::config(), true)),
+        );
+        $this->assertSame(
+            ['browser_proxy_user' => Diagnostics::PENDING, 'browser_live_ws' => Diagnostics::PENDING],
+            self::statuses(Diagnostics::checkBrowserSide(self::config(['auth_mode' => 'legacy']), null)),
+        );
+
+        $off = Diagnostics::checkBrowserSide(self::config(['proxy_enabled' => 0]), true);
+        $this->assertSame([Diagnostics::NOT_APPLICABLE, Diagnostics::NOT_APPLICABLE], array_column($off, 'status'));
+
+        $noEmbed = Diagnostics::checkBrowserSide(self::config(['proxy_embed_path' => '']), true);
+        $this->assertSame([Diagnostics::SKIPPED, Diagnostics::SKIPPED], array_column($noEmbed, 'status'));
+
+        // Per-user mode rejects an admin without any grant by design: not a config error.
+        $noGrant = Diagnostics::checkBrowserSide(self::config(), false);
+        $this->assertSame(Diagnostics::SKIPPED, $noGrant[0]['status']);
+        $this->assertStringContainsString('dashboard grant', (string) $noGrant[0]['detail']);
+    }
+
+    public function testBrowserTargets(): void
+    {
+        $this->assertSame([
+            'user_url' => 'https://glpi.example.com/embed/api/user',
+            'ws_url'   => 'wss://glpi.example.com/embed/api/live/ws',
+        ], Diagnostics::browserTargets(self::config()));
+
+        // No proxy base URL: same fallback as the iframe (the Grafana URL).
+        $this->assertSame([
+            'user_url' => 'http://grafana.internal/embed/api/user',
+            'ws_url'   => 'ws://grafana.internal/embed/api/live/ws',
+        ], Diagnostics::browserTargets(self::config(['proxy_base_url' => '', 'url' => 'http://grafana.internal/'])));
+
+        $this->assertNull(Diagnostics::browserTargets(self::config(['proxy_embed_path' => '/em bed'])));
+    }
+
+    public function testRenderedBrowserContext(): void
+    {
+        $context = Diagnostics::browserTargets(self::config()) + [
+            'expected_login' => 'jdoe"><script>',
+            'status_icons'   => Diagnostics::getStatusIcons(),
+            'status_labels'  => Diagnostics::getStatusLabels(),
+            'messages'       => Diagnostics::getBrowserMessages(),
+        ];
+        $html = Diagnostics::render(Diagnostics::checkBrowserSide(self::config(), true), null, $context);
+
+        $this->assertStringContainsString('data-diagnostic="browser_proxy_user" data-status="pending"', $html);
+        $this->assertStringContainsString('ti-hourglass', $html);
+        $this->assertStringNotContainsString('<script>', $html);
+
+        // The attribute decodes back to the exact context the JS needs.
+        $this->assertSame(1, preg_match('/data-browser="([^"]*)"/', $html, $match));
+        $this->assertSame($context, json_decode(html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5), true));
+
+        // Nothing to run in the browser: no context attribute at all.
+        $this->assertStringNotContainsString('data-browser=', Diagnostics::render(Diagnostics::checkBrowserSide(self::config(['proxy_enabled' => 0]), true)));
+    }
+
+    public function testEveryJsOutcomeHasATranslatedMessage(): void
+    {
+        $js = (string) file_get_contents(dirname(__DIR__, 2) . '/public/js/grafana.js');
+        preg_match_all("/key: '([a-z_0-9]+)'/", $js, $matches);
+        $keys = array_unique($matches[1]);
+
+        $this->assertNotEmpty($keys);
+        $this->assertSame([], array_values(array_diff($keys, array_keys(Diagnostics::getBrowserMessages()))));
+    }
+
+    public function testProxyChecksAreHiddenWhenTheProxyIsOff(): void
+    {
+        $tokenMode = self::config(['proxy_enabled' => 0]);
+        $results   = array_merge(
+            Diagnostics::checkGlpiSide($tokenMode, self::SECRET, self::cron()),
+            Diagnostics::checkGrafanaSettings($tokenMode, self::admin(), self::jwtSettings(), null, self::JWKS),
+            [Diagnostics::checkForgedProxyHeader($tokenMode, ['http_code' => 401, 'login' => null], 'X-WEBAUTH-USER', 'glpi')],
+            Diagnostics::checkBrowserSide($tokenMode, true),
+        );
+
+        $ids = array_column(Diagnostics::withoutUnusedProxyChecks($tokenMode, $results), 'id');
+        foreach (['proxy_secret', 'proxy_base_url', 'proxy_embed_path', 'proxy_settings', 'forged_proxy_header', 'browser_proxy_user', 'browser_live_ws'] as $hidden) {
+            $this->assertNotContains($hidden, $ids);
+        }
+        // What tells the admin the proxy is off stays.
+        $this->assertContains('proxy_mode', $ids);
+        $this->assertContains('jwt_enabled', $ids);
+
+        // A problem still shows: Grafana trusting the header with the plugin's proxy off.
+        $spoofed = [Diagnostics::checkForgedProxyHeader($tokenMode, ['http_code' => 200, 'login' => 'glpi'], 'X-WEBAUTH-USER', 'glpi')];
+        $this->assertSame(['forged_proxy_header'], array_column(Diagnostics::withoutUnusedProxyChecks($tokenMode, $spoofed), 'id'));
+
+        // Proxy on: nothing is hidden, not even what's skipped.
+        $proxyMode = self::config();
+        $all       = Diagnostics::checkBrowserSide($proxyMode, false);
+        $this->assertSame($all, Diagnostics::withoutUnusedProxyChecks($proxyMode, $all));
+    }
+
     public function testExpectClaims(): void
     {
         $check = static fn(string $claims, string $mode = 'per_user'): string => self::statuses(

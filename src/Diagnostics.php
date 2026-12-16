@@ -32,6 +32,7 @@ namespace GlpiPlugin\Grafana;
 
 use CronTask;
 use Glpi\Application\View\TemplateRenderer;
+use Session;
 
 /**
  * Server-side checks behind the config page's Diagnostics tab: confirms
@@ -45,9 +46,11 @@ use Glpi\Application\View\TemplateRenderer;
  * (what was found) and hint (what to check — only where the detail alone
  * doesn't already say how to fix it).
  *
- * Every check always shows up, so nothing silently goes missing: one the
+ * Every check shows up, so nothing silently goes missing: one the
  * configured mode doesn't use is NOT_APPLICABLE, one that applies but
  * couldn't run because an earlier check failed is SKIPPED — both say why.
+ * The one exception: with the plugin's reverse proxy off, its checks are
+ * hidden unless they found a problem (withoutUnusedProxyChecks()).
  */
 final class Diagnostics
 {
@@ -57,11 +60,14 @@ final class Diagnostics
     public const ERROR   = 'error';
     public const SKIPPED = 'skipped';
     public const NOT_APPLICABLE = 'na';
+    /** Browser-side check the page's JS hasn't run yet. */
+    public const PENDING = 'pending';
 
     public const GROUP_GLPI     = 'glpi';
     public const GROUP_ACCOUNT  = 'account';
     public const GROUP_SETTINGS = 'settings';
     public const GROUP_SECURITY = 'security';
+    public const GROUP_BROWSER  = 'browser';
 
     /**
      * Header the generated GLPI-side nginx config sets (templates/setup/nginx).
@@ -78,6 +84,7 @@ final class Diagnostics
             self::GROUP_ACCOUNT  => __('Grafana account', 'grafana'),
             self::GROUP_SETTINGS => __('Grafana settings (grafana.ini)', 'grafana'),
             self::GROUP_SECURITY => __('Security', 'grafana'),
+            self::GROUP_BROWSER  => __('From this browser, through GLPI\'s web server', 'grafana'),
         ];
     }
 
@@ -93,6 +100,26 @@ final class Diagnostics
             self::ERROR   => __('Error', 'grafana'),
             self::SKIPPED => __('Skipped', 'grafana'),
             self::NOT_APPLICABLE => __('Not applicable', 'grafana'),
+            self::PENDING => __('Running', 'grafana'),
+        ];
+    }
+
+    /**
+     * Tabler icon classes per status — shared by the template and the JS
+     * that fills in the browser-side checks.
+     *
+     * @return array<string, string>
+     */
+    public static function getStatusIcons(): array
+    {
+        return [
+            self::OK             => 'ti-circle-check text-success',
+            self::INFO           => 'ti-info-circle text-info',
+            self::WARNING        => 'ti-alert-triangle text-warning',
+            self::ERROR          => 'ti-circle-x text-danger',
+            self::SKIPPED        => 'ti-circle-dashed text-muted',
+            self::NOT_APPLICABLE => 'ti-circle-minus text-muted',
+            self::PENDING        => 'ti-hourglass text-muted',
         ];
     }
 
@@ -100,14 +127,17 @@ final class Diagnostics
      * The HTML fragment the Diagnostics tab shows (ajax/diagnostics.php).
      *
      * @param list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}> $results
+     * @param array<string, mixed>|null $browser browserContext(), for the JS that runs the PENDING checks
      */
-    public static function render(array $results, ?string $checkedAt = null): string
+    public static function render(array $results, ?string $checkedAt = null, ?array $browser = null): string
     {
         return TemplateRenderer::getInstance()->render('@grafana/diagnostics/results.html.twig', [
             'results'       => $results,
             'groups'        => self::getGroupLabels(),
             'status_labels' => self::getStatusLabels(),
+            'status_icons'  => self::getStatusIcons(),
             'checked_at'    => $checkedAt ?? date('Y-m-d H:i:s'),
+            'browser'       => $browser,
         ]);
     }
 
@@ -116,10 +146,58 @@ final class Diagnostics
      */
     public static function run(): array
     {
+        $config = Config::getConfig();
+
+        return self::withoutUnusedProxyChecks($config, self::runChecks($config));
+    }
+
+    /**
+     * Rows that only matter in reverse proxy mode, hidden when it's off.
+     */
+    private const PROXY_ONLY_CHECKS = [
+        'proxy_secret',
+        'proxy_base_url',
+        'proxy_embed_path',
+        'proxy_settings',
+        'forged_proxy_header',
+        'browser_proxy_user',
+        'browser_live_ws',
+    ];
+
+    /**
+     * With the plugin's reverse proxy off, its checks are only noise — except
+     * a problem they still find: the anti-spoofing check runs anyway, since
+     * Grafana may still trust the user header (eg. [auth.proxy] left on
+     * after switching back to the token-in-URL mode).
+     *
+     * @param array<string, mixed>                                                                    $config
+     * @param list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}> $results
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
+     */
+    public static function withoutUnusedProxyChecks(array $config, array $results): array
+    {
+        if (!empty($config['proxy_enabled'])) {
+            return $results;
+        }
+
+        return array_values(array_filter(
+            $results,
+            static fn(array $row): bool => !in_array($row['id'], self::PROXY_ONLY_CHECKS, true)
+                || in_array($row['status'], [self::ERROR, self::WARNING], true),
+        ));
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
+     */
+    private static function runChecks(array $config): array
+    {
         /** @var array $CFG_GLPI */
         global $CFG_GLPI;
 
-        $config  = Config::getConfig();
         $jwksUrl = $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php';
 
         $results = self::checkGlpiSide($config, Config::getProxySecret(), self::loadSyncCronTask());
@@ -190,7 +268,158 @@ final class Diagnostics
                 self::apiErrorHint($settingsError),
             ),
             [$forged],
+            self::checkBrowserSide(
+                $config,
+                ($config['auth_mode'] ?? 'legacy') === 'per_user'
+                    ? DashboardRight::canUserViewDashboards((int) Session::getLoginUserID())
+                    : null,
+            ),
         );
+    }
+
+    /**
+     * The checks only the admin's browser can run: a request and a Grafana
+     * Live websocket through GLPI's web server, the same path a dashboard's
+     * iframe takes, with the admin's own GLPI session. Rendered PENDING and
+     * run by public/js/grafana.js with browserContext().
+     *
+     * @param array<string, mixed> $config
+     * @param bool|null            $canView per-user mode: whether the admin running the checks has a
+     *                                      dashboard grant (auth_check rejects them otherwise); null in legacy
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
+     */
+    public static function checkBrowserSide(array $config, ?bool $canView): array
+    {
+        $g      = self::GROUP_BROWSER;
+        $labels = [
+            'browser_proxy_user' => __('Grafana\'s API answers through the embed path', 'grafana'),
+            'browser_live_ws'    => __('Grafana Live websocket connects through the embed path', 'grafana'),
+        ];
+
+        $status = self::PENDING;
+        $detail = null;
+        if (empty($config['proxy_enabled'])) {
+            $status = self::NOT_APPLICABLE;
+            $detail = __('Only used in reverse proxy mode: with the token in the URL, the browser talks to Grafana directly.', 'grafana');
+        } elseif (self::browserTargets($config) === null) {
+            $status = self::SKIPPED;
+            $detail = __('Needs a valid embed path (above).', 'grafana');
+        } elseif ($canView === false) {
+            $status = self::SKIPPED;
+            $detail = __('You have no dashboard grant, so in per-user mode GLPI rejects your requests to Grafana by design. Run the checks as a user who can see a dashboard.', 'grafana');
+        }
+
+        $results = [];
+        foreach ($labels as $id => $label) {
+            $results[] = self::result($id, $g, $label, $status, $detail);
+        }
+
+        return $results;
+    }
+
+    /**
+     * Where the browser-side checks go: the iframe's base (Dashboard.php),
+     * plus Grafana's /api/user and Live websocket paths.
+     *
+     * @param array<string, mixed> $config
+     *
+     * @return array{user_url: string, ws_url: string}|null null without a usable embed path
+     */
+    public static function browserTargets(array $config): ?array
+    {
+        $context = SetupGuide::getContext($config, '', '');
+        $base    = rtrim((string) ($config['proxy_base_url'] ?? ''), '/');
+        $base    = $base !== '' ? $base : (string) $context['grafana_url'];
+
+        if ($context['embed_path'] === null || SetupGuide::origin($base) === null) {
+            return null;
+        }
+
+        $base .= $context['embed_path'];
+
+        return [
+            'user_url' => $base . '/api/user',
+            'ws_url'   => (string) preg_replace('#^http#i', 'ws', $base) . '/api/live/ws',
+        ];
+    }
+
+    /**
+     * Everything public/js/grafana.js needs to run and report the PENDING
+     * browser-side checks: where to go, which Grafana login to expect, and
+     * every message already translated.
+     *
+     * @return array<string, mixed>|null null when there is nothing to run
+     */
+    public static function browserContext(): ?array
+    {
+        $config  = Config::getConfig();
+        $targets = self::browserTargets($config);
+        if (empty($config['proxy_enabled']) || $targets === null) {
+            return null;
+        }
+
+        if (($config['auth_mode'] ?? 'legacy') === 'per_user') {
+            $mapping  = UserMapping::getForUser((int) Session::getLoginUserID());
+            $expected = $mapping['grafana_username'] ?? null;
+        } else {
+            $expected = (string) ($config['username'] ?? '');
+        }
+
+        return $targets + [
+            'expected_login' => $expected,
+            'status_icons'   => self::getStatusIcons(),
+            'status_labels'  => self::getStatusLabels(),
+            'messages'       => self::getBrowserMessages(),
+        ];
+    }
+
+    /**
+     * Translated texts for the browser-side checks, keyed by outcome
+     * (see grafanaClassifyProxyAnswer() in public/js/grafana.js). Each
+     * outcome has a detail ("…") and, where useful, a hint ("…_hint").
+     *
+     * @return array<string, string>
+     */
+    public static function getBrowserMessages(): array
+    {
+        $noLocation = __('The embed path\'s location is probably missing from GLPI\'s web server config (or it was not reloaded), so GLPI answered instead of Grafana. Compare it with the Setup guide.', 'grafana');
+
+        return [
+            'summary_problems' => __('Errors: %1$d — warnings: %2$d.', 'grafana'),
+            'summary_ok'       => __('No problems found.', 'grafana'),
+
+            'user_ok'               => __('Reached Grafana as "%s".', 'grafana'),
+            'user_ok_new'           => __('Reached Grafana as "%s". GLPI had not linked you to a Grafana account yet: it did now (creating it if needed), as opening a dashboard would.', 'grafana'),
+            'user_mismatch'         => __('Reached Grafana, but as "%1$s" instead of "%2$s".', 'grafana'),
+            'user_mismatch_hint'    => __('Another user value reached Grafana: check that grafana-auth.conf clears X-WEBAUTH-USER before setting it from auth_check.', 'grafana'),
+            'cross_origin'          => __('The proxy base URL is on another origin than this page, so the browser cannot read its answer from here. Open %s in a new tab: it should show your Grafana user as JSON.', 'grafana'),
+            'redirect'              => __('Redirected instead of reaching Grafana\'s API.', 'grafana'),
+            'redirect_hint'         => $noLocation,
+            'not_grafana'           => __('Answered (HTTP %d), but not by Grafana\'s API.', 'grafana'),
+            'not_grafana_hint'      => $noLocation,
+            'grafana_404'           => __('Grafana answered "not found": the request reached it under the wrong path.', 'grafana'),
+            'grafana_404_hint'      => __('Check the rewrite in the embed path\'s location (it must strip the embed path), and that the embed path there matches the one set in this plugin.', 'grafana'),
+            'auth_401'              => __('GLPI\'s web server rejected the request (HTTP 401): auth_check.php did not see your GLPI session.', 'grafana'),
+            'auth_401_hint'         => __('The proxy base URL must be on the same host as GLPI, so the browser sends GLPI\'s session cookie with it. Every rejection is logged in the plugin\'s grafana-errors.log, with its reason.', 'grafana'),
+            'auth_403'              => __('GLPI\'s web server rejected the request (HTTP 403): auth_check.php refused your user.', 'grafana'),
+            'auth_403_hint'         => __('Per-user mode: your Grafana account could not be created or adopted; legacy mode: no Grafana user is configured. grafana-errors.log has the exact reason.', 'grafana'),
+            'grafana_rejected'      => __('Grafana received the request but did not accept the user GLPI\'s web server sent (HTTP %d).', 'grafana'),
+            'grafana_rejected_hint' => __('Usually the shared secret: the value in grafana-auth.conf (GLPI side) and the one in the Grafana-side web server config must be identical — after regenerating it, both must be updated. Also check [auth.proxy] in the settings above.', 'grafana'),
+            'server_error'          => __('GLPI\'s web server failed (HTTP 500).', 'grafana'),
+            'server_error_hint'     => __('With auth_request this usually means auth_check.php itself could not run: check the internal auth_check.php location (PHP-FPM address, SCRIPT_FILENAME) and the web server\'s error.log.', 'grafana'),
+            'gateway'               => __('GLPI\'s web server could not reach Grafana (HTTP %d).', 'grafana'),
+            'gateway_hint'          => __('Check the address in grafana-upstream.conf: it is how that web server reaches Grafana, not necessarily the public Grafana URL.', 'grafana'),
+            'unexpected'            => __('Unexpected answer (HTTP %d).', 'grafana'),
+            'network'               => __('The request failed before any answer (%s).', 'grafana'),
+            'network_hint'          => __('Mixed content (an http URL on an https page), DNS, or a certificate problem: open the URL in a new tab to see the browser\'s own error.', 'grafana'),
+
+            'ws_ok'          => __('Connected.', 'grafana'),
+            'ws_failed'      => __('Refused or closed before connecting (browsers do not expose the reason to the page).', 'grafana'),
+            'ws_failed_hint' => __('In order: [live] allowed_origins (settings above); the embed path\'s /api/live/ location must forward Upgrade and Connection; any other proxy in front (eg. Nginx Proxy Manager) must pass them through too. The browser console shows the handshake\'s status.', 'grafana'),
+            'ws_timeout'     => __('No answer after %d seconds.', 'grafana'),
+            'ws_skipped'     => __('Needs the API request above to work first.', 'grafana'),
+        ];
     }
 
     /**

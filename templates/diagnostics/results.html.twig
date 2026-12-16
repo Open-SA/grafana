@@ -34,25 +34,23 @@
  #   results        list       Diagnostics::run() results (id, group, label, status, detail, hint)
  #   groups         array      group => translated title, in display order
  #   status_labels  array      status => translated label
+ #   status_icons   array      status => Tabler icon classes
  #   checked_at     string     When the checks ran
+ #   browser        array|null Diagnostics::browserContext(): what the JS needs
+ #                             to run the "pending" browser-side checks
  #}
 
-{% set icons = {
-    'ok':      'ti-circle-check text-success',
-    'info':    'ti-info-circle text-info',
-    'warning': 'ti-alert-triangle text-warning',
-    'error':   'ti-circle-x text-danger',
-    'skipped': 'ti-circle-dashed text-muted',
-    'na':      'ti-circle-minus text-muted',
-} %}
+{% set icons = status_icons %}
 {% set errors   = results|filter(r => r.status == 'error')|length %}
 {% set warnings = results|filter(r => r.status == 'warning')|length %}
 
 {# The data attribute tells the JS this is our fragment, not a login page
    or an error page GLPI answered with instead. #}
-<div class="grafana-diagnostics" data-grafana-diagnostics>
-    <div class="alert alert-{{ errors ? 'danger' : (warnings ? 'warning' : 'success') }} d-flex align-items-center">
-        <div class="flex-grow-1">
+<div class="grafana-diagnostics" data-grafana-diagnostics
+     {% if browser %}data-browser="{{ browser|json_encode }}"{% endif %}>
+    {# Recomputed by the JS once the browser-side checks are done. #}
+    <div class="alert alert-{{ errors ? 'danger' : (warnings ? 'warning' : 'success') }} d-flex align-items-center" data-grafana-summary>
+        <div class="flex-grow-1" data-grafana-summary-text>
             {% if errors or warnings %}
                 {{ __('Errors: %1$d — warnings: %2$d.', 'grafana')|format(errors, warnings) }}
             {% else %}
@@ -70,7 +68,7 @@
                 {% for row in rows %}
                     <li class="d-flex align-items-start gap-2 py-2 border-bottom" data-diagnostic="{{ row.id }}" data-status="{{ row.status }}">
                         <i class="ti {{ icons[row.status] ?? icons.skipped }} fs-2" aria-hidden="true"></i>
-                        <div>
+                        <div data-grafana-diagnostic-body>
                             <span class="visually-hidden">{{ status_labels[row.status] ?? row.status }}:</span>
                             <strong class="{{ row.status in ['na', 'skipped'] ? 'text-muted' }}">{{ row.label }}</strong>
                             {% if row.detail %}
