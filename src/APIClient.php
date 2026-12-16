@@ -344,12 +344,16 @@ class APIClient extends CommonGLPI
                 );
             }
 
-            if (($_SESSION['glpi_use_mode'] ?? null) == Session::DEBUG_MODE) {
-                Toolbox::backtrace();
-                Toolbox::logDebug($this->last_error);
-            }
-
             PluginLog::error(sprintf('%s %s failed: %s', $method, $resource, $e->getMessage()));
+
+            // The full request/response (headers already stripped) next to
+            // that line, only while GLPI is in debug mode.
+            if (($_SESSION['glpi_use_mode'] ?? null) == Session::DEBUG_MODE) {
+                PluginLog::error((string) json_encode(
+                    $this->last_error,
+                    JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR,
+                ));
+            }
 
             return false;
         }

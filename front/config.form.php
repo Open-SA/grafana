@@ -125,11 +125,12 @@ if (isset($_REQUEST["empty_button"])) {
         Html::redirect($url);
     }
 
-    // isValidWebUrl() only checks the scheme, so a loopback/link-local/private host
-    // (eg. http://169.254.169.254) would otherwise pass and GLPI would send the stored
-    // Basic credential there on every dashboard load. isUrlSafe() enforces the same
-    // instance-wide server-side allow-list core already uses for its own outbound
-    // requests (GLPI_SERVERSIDE_URL_ALLOWLIST).
+    // isValidWebUrl() only checks the scheme. isUrlSafe() adds the instance-wide
+    // server-side allow-list core uses for its own outbound requests
+    // (GLPI_SERVERSIDE_URL_ALLOWLIST) — GLPI sends the stored Basic credential to
+    // this URL on every API call. Its GLPI 11 default only rejects an explicit port
+    // and credentials in the URL, not loopback/link-local/private hosts (eg.
+    // http://169.254.169.254): restricting those is up to the admin's allow-list.
     if (!empty($input['url']) && !Toolbox::isUrlSafe($input['url'])) {
         Session::addMessageAfterRedirect(
             __('Invalid Grafana URL: not allowed by this instance\'s server-side URL allow-list.', 'grafana'),

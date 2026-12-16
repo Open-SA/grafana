@@ -63,7 +63,7 @@ class Dashboard extends CommonDBTM
         switch ($item->getType()) {
             case 'Central':
                 if (DashboardRight::canUserViewDashboards((int) Session::getLoginUserID())) {
-                    return self::createTabEntry(self::getTypeName(), 0, -1, 'ti ti-chart-infographic');
+                    return self::createTabEntry(self::getTypeName(), 0, null, 'ti ti-chart-infographic');
                 }
 
                 break;
@@ -93,8 +93,9 @@ class Dashboard extends CommonDBTM
     /**
      * Display central tab.
      *
-     * @param Central $item
-     * @param number $withtemplate
+     * @param Central    $item
+     * @param int|string $withtemplate
+     * @param bool       $is_helpdesk
      *
      * @return void
      */
