@@ -34,8 +34,6 @@ use GlpiPlugin\Grafana\APIClient;
 use GlpiPlugin\Grafana\PermissionSync;
 use Glpi\Application\View\TemplateRenderer;
 
-include('../../../inc/includes.php');
-
 Session::checkRight('config', UPDATE);
 
 if (!empty($_POST['add_grant'])) {

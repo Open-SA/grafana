@@ -28,8 +28,6 @@
  * -------------------------------------------------------------------------
  */
 
-include('../../../inc/includes.php');
-
 use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\Token;

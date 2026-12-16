@@ -38,7 +38,6 @@ use GlpiPlugin\Grafana\PermissionSync;
 use GlpiPlugin\Grafana\PluginLog;
 use GlpiPlugin\Grafana\Token;
 
-include('../../../inc/includes.php');
 Session::checkRight("config", UPDATE);
 
 require_once __DIR__ . '/../src/Config.php';

@@ -31,8 +31,6 @@
 use GlpiPlugin\Grafana\Config;
 use Config as GlpiConfig;
 
-include('../../../inc/includes.php');
-
 Session::checkRight('config', READ);
 
 Html::header(

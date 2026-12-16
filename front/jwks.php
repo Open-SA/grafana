@@ -28,13 +28,11 @@
  * -------------------------------------------------------------------------
  */
 
-include('../../../inc/includes.php');
+use Config as GlpiConfig;
+use GlpiPlugin\Grafana\Token;
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
-
-use Config as GlpiConfig;
-use GlpiPlugin\Grafana\Token;
 
 $config = GlpiConfig::getConfigurationValues('plugin:grafana');
 
