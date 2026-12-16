@@ -1,0 +1,20 @@
+{% import '@grafana/setup/_macros.html.twig' as ph -%}
+# grafana.ini — restart Grafana after changing it. Leave any existing
+# [auth.jwt] section as it is: both can coexist.
+[security]
+allow_embedding = true
+
+[auth.proxy]
+enabled = true
+header_name = X-WEBAUTH-USER
+header_property = username
+# The plugin creates accounts itself (per-user mode) or uses an existing
+# shared one (legacy) — Grafana must never create one from a header value.
+auto_sign_up = false
+# IP(s) the web server directly in front of Grafana connects from.
+whitelist = 127.0.0.1, ::1
+
+[live]
+# Origin the browser loads dashboards from (Proxy base URL); without it every
+# Grafana Live websocket fails with a bare 400.
+allowed_origins = {{ ph.value('glpi-origin', browser_origin) }}

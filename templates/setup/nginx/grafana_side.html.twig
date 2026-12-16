@@ -1,0 +1,17 @@
+{% import '@grafana/setup/_macros.html.twig' as ph -%}
+# On the server that directly fronts your Grafana URL — not the GLPI vhost.
+map $http_x_glpi_grafana_secret $trusted_webauth_user {
+    default "";
+    "{{ ph.value('proxy-secret', proxy_secret) }}" $http_x_webauth_user;
+}
+
+server {
+    # ... your existing Grafana server block ...
+
+    location / {
+        # Replaces any X-WEBAUTH-USER line already here: forwarded only when
+        # the secret above matched, "" for a direct request (native login).
+        proxy_set_header X-WEBAUTH-USER $trusted_webauth_user;
+        # ... your existing proxy_pass to Grafana ...
+    }
+}

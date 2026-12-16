@@ -1,0 +1,13 @@
+{% import '@grafana/setup/_macros.html.twig' as ph -%}
+# On the server that directly fronts your Grafana URL — not GLPI's.
+# Requires mod_setenvif and mod_headers.
+&lt;VirtualHost *:443&gt;
+    # ... your existing Grafana virtual host ...
+
+    # Keep X-WEBAUTH-USER only when the shared secret matches; a direct
+    # request lacking it gets the header removed (native login).
+    SetEnvIf X-Glpi-Grafana-Secret "^{{ ph.value('proxy-secret', proxy_secret) }}$" GLPI_GRAFANA_TRUSTED
+    RequestHeader unset X-WEBAUTH-USER env=!GLPI_GRAFANA_TRUSTED
+
+    # ... your existing ProxyPass / ProxyPassReverse to Grafana ...
+&lt;/VirtualHost&gt;

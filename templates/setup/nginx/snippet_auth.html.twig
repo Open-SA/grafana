@@ -1,0 +1,9 @@
+{% import '@grafana/setup/_macros.html.twig' as ph -%}
+# /etc/nginx/snippets/grafana-auth.conf
+auth_request /plugins/grafana/front/auth_check.php;
+auth_request_set $grafana_user $upstream_http_x_grafana_user;
+# Never trust a client-supplied value: clear it, then set our own.
+proxy_set_header X-WEBAUTH-USER "";
+proxy_set_header X-WEBAUTH-USER $grafana_user;
+# Lets the Grafana side tell GLPI-originated traffic apart from direct hits.
+proxy_set_header X-Glpi-Grafana-Secret "{{ ph.value('proxy-secret', proxy_secret) }}";
