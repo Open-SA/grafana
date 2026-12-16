@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 12:32-0300\n"
+"POT-Creation-Date: 2026-12-16 15:03-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -53,19 +53,36 @@ msgid "Manage dashboard permissions"
 msgstr ""
 
 #: templates/config.html.twig
-msgid "Security model — important"
+msgid ""
+"Every GLPI user who can view at least one dashboard authenticates to Grafana "
+"as the dedicated Grafana user configured below. The permission grants of "
+"this plugin only filter which dashboards are displayed inside GLPI: in "
+"Grafana, those users could reach any dashboard, folder or data source that "
+"shared user can. Give that user access only to the dashboards intended for "
+"GLPI users."
 msgstr ""
 
 #: templates/config.html.twig
 msgid ""
-"The per-dashboard permission grants configured in this plugin control which "
-"dashboards are displayed inside GLPI. They are a display filter only: the "
-"actual security boundary in Grafana is the permission set of the dedicated "
-"Grafana user configured below. Any GLPI user who can view at least one "
-"dashboard will authenticate to Grafana as that shared user and could reach "
-"any dashboard, folder, or data source that user has access to. Ensure the "
-"configured Grafana user has access only to the dashboards intended for GLPI "
-"users."
+"Each GLPI user authenticates to Grafana with their own account, which the "
+"plugin creates, and the plugin mirrors its permission grants onto that "
+"account, so Grafana itself enforces which dashboards each user can open. "
+"Grant changes are pushed right away; group, profile and entity membership "
+"changes reach Grafana with the next run of the permission sync automatic "
+"action. The dedicated Grafana user configured below must be a Grafana Server "
+"Admin: keep its credentials restricted."
+msgstr ""
+
+#: templates/config.html.twig
+msgid "Security model"
+msgstr ""
+
+#: templates/config.html.twig
+msgid "Saved mode"
+msgstr ""
+
+#: templates/config.html.twig
+msgid "Change it with \"Authentication mode\" in the Connection tab."
 msgstr ""
 
 #: templates/config.html.twig
