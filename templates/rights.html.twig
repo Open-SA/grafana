@@ -109,7 +109,6 @@
                                 <td>{{ actor.actor_name }}</td>
                                 <td>
                                     <form method="post" action="{{ form_url }}" class="d-inline">
-                                        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
                                         <input type="hidden" name="default_tab_id" value="{{ actor.id }}">
                                         <button type="submit" name="delete_default_tab" value="1"
                                                 class="btn btn-sm btn-outline-danger"
@@ -132,8 +131,6 @@
             {# ── add default-tab actor form ──────────────────────────── #}
             <form method="post" action="{{ form_url }}"
                   class="d-flex gap-2 align-items-end flex-wrap grafana-add-grant">
-                <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
-
                 <div>
                     <label class="form-label form-label-sm mb-1">{{ __('Type', 'grafana') }}</label>
                     <select name="actor_type"
@@ -193,7 +190,6 @@
                                 <td>{{ actor.dashboard_title }}</td>
                                 <td>
                                     <form method="post" action="{{ form_url }}" class="d-inline">
-                                        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
                                         <input type="hidden" name="default_dashboard_id" value="{{ actor.id }}">
                                         <button type="submit" name="delete_default_dashboard" value="1"
                                                 class="btn btn-sm btn-outline-danger"
@@ -216,8 +212,6 @@
             {# ── add default-dashboard actor form ────────────────────── #}
             <form method="post" action="{{ form_url }}"
                   class="d-flex gap-2 align-items-end flex-wrap grafana-add-grant">
-                <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
-
                 <div>
                     <label class="form-label form-label-sm mb-1">{{ __('Type', 'grafana') }}</label>
                     <select name="actor_type"
@@ -297,7 +291,6 @@
                                         <td>{{ grant.actor_name }}</td>
                                         <td>
                                             <form method="post" action="{{ form_url }}" class="d-inline">
-                                                <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
                                                 <input type="hidden" name="grant_id" value="{{ grant.id }}">
                                                 <button type="submit" name="delete_grant" value="1"
                                                         class="btn btn-sm btn-outline-danger"
@@ -320,7 +313,6 @@
                     {# ── add grant form ──────────────────────────────────── #}
                     <form method="post" action="{{ form_url }}"
                           class="d-flex gap-2 align-items-end flex-wrap grafana-add-grant">
-                        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="dashboard_uuid" value="{{ dashboard.uuid }}">
 
                         <div>
