@@ -31,7 +31,7 @@
 use GlpiPlugin\Grafana\Config;
 use Config as GlpiConfig;
 
-Session::checkRight('config', READ);
+Session::checkRight(GlpiConfig::$rightname, READ);
 
 Html::header(
     Config::getMenuName(),

@@ -34,7 +34,7 @@ use GlpiPlugin\Grafana\APIClient;
 use GlpiPlugin\Grafana\PermissionSync;
 use Glpi\Application\View\TemplateRenderer;
 
-Session::checkRight('config', UPDATE);
+Session::checkRight(\Config::$rightname, UPDATE);
 
 if (!empty($_POST['add_grant'])) {
     $uuid      = $_POST['dashboard_uuid'] ?? '';

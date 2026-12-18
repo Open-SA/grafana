@@ -31,6 +31,7 @@
 namespace GlpiPlugin\Grafana\Tests\Unit;
 
 use Glpi\Application\View\TemplateRenderer;
+use GlpiPlugin\Grafana\NetworkAccess;
 use GlpiPlugin\Grafana\SetupGuide;
 use PHPUnit\Framework\TestCase;
 
@@ -207,6 +208,7 @@ final class SetupGuideTest extends TestCase
             'setup'         => self::context(),
             'crontasks_url' => '/front/crontask.php',
             'log_dir'       => '/var/lib/glpi/_log',
+            'network'       => self::network(),
         ]);
 
         foreach (
@@ -214,6 +216,7 @@ final class SetupGuideTest extends TestCase
                 'grafana_setup_nginx_map', 'grafana_setup_nginx_auth', 'grafana_setup_nginx_upstream',
                 'grafana_setup_nginx_glpi', 'grafana_setup_ini_proxy', 'grafana_setup_nginx_grafana',
                 'grafana_setup_apache_grafana', 'grafana_setup_ini_jwt', 'grafana_setup_jwks_curl',
+                'grafana_setup_local_define',
             ] as $id
         ) {
             $this->assertStringContainsString('id="' . $id . '"', $html);
@@ -229,8 +232,70 @@ final class SetupGuideTest extends TestCase
             'setup'         => self::context(['auth_mode' => 'legacy']),
             'crontasks_url' => '/front/crontask.php',
             'log_dir'       => '/var/lib/glpi/_log',
+            'network'       => self::network(),
         ]);
         $this->assertStringNotContainsString('/front/crontask.php', $legacy);
+    }
+
+    /**
+     * @param array<mixed> $proxyExclusions
+     *
+     * @return array<string, mixed>
+     */
+    private static function network(array $contexts = ['Agent', 'Auth'], string $proxy = '', array $proxyExclusions = []): array
+    {
+        return NetworkAccess::describe($contexts, $proxy, 3128, $proxyExclusions)
+            + ['local_define_path' => '/var/www/glpi/config/local_define.php'];
+    }
+
+    private static function guide(array $network): string
+    {
+        return TemplateRenderer::getInstance()->render('@grafana/setup/guide.html.twig', [
+            'setup'         => self::context(),
+            'crontasks_url' => '/front/crontask.php',
+            'log_dir'       => '/var/lib/glpi/_log',
+            'network'       => $network,
+        ]);
+    }
+
+    public function testLocalDefineKeepsTheCurrentContexts(): void
+    {
+        $block = self::render('glpi/local_define', self::network());
+
+        $this->assertSame(
+            "<?php\n"
+            . "// /var/www/glpi/config/local_define.php\n"
+            . "define('GLPI_SERVERSIDE_URL_ALLOWED_PRIVATE_NETWORKS_CONTEXTS', [\n"
+            . "    'Agent',\n"
+            . "    'Auth',\n"
+            . "    'GlpiPlugin\\Grafana\\Config',\n"
+            . "]);\n",
+            $block,
+        );
+        $this->assertSame(0, preg_match('/^\s/', $block), 'The block must not start with blank lines.');
+    }
+
+    public function testGuideAsksToAllowThePluginContextOnlyWhenMissing(): void
+    {
+        $missing = self::guide(self::network());
+        $this->assertStringContainsString('id="grafana_setup_local_define"', $missing);
+        $this->assertStringContainsString('/var/www/glpi/config/local_define.php', $missing);
+
+        $allowed = self::guide(self::network(['Agent', 'Auth', NetworkAccess::CONTEXT]));
+        $this->assertStringNotContainsString('id="grafana_setup_local_define"', $allowed);
+        $this->assertStringContainsString('Already allowed', $allowed);
+    }
+
+    public function testGuideExplainsGlpisOutboundProxy(): void
+    {
+        $proxied = self::guide(self::network(proxy: 'proxy.example.com'));
+        $this->assertStringContainsString('outbound proxy (proxy.example.com:3128)', $proxied);
+        $this->assertStringContainsString('Proxy exclusions', $proxied);
+
+        $excluded = self::guide(self::network(proxy: 'proxy.example.com', proxyExclusions: [NetworkAccess::CONTEXT]));
+        $this->assertStringContainsString('is excluded from GLPI&#039;s outbound proxy (proxy.example.com:3128)', $excluded);
+
+        $this->assertStringNotContainsString('proxy.example.com', self::guide(self::network()));
     }
 
     public function testConfigValuesAreHtmlEscaped(): void

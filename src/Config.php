@@ -42,7 +42,7 @@ use Glpi\Application\View\TemplateRenderer;
 
 class Config extends CommonDBTM
 {
-    public static $rightname = 'config';
+    public static string $rightname = 'config';
 
     public static function getTypeName($nb = 0)
     {
@@ -114,7 +114,7 @@ class Config extends CommonDBTM
         /** @var array $CFG_GLPI */
         global $CFG_GLPI;
 
-        if (!Session::haveRight("config", UPDATE)) {
+        if (!Session::haveRight(GlpiConfig::$rightname, UPDATE)) {
             return false;
         }
 
@@ -132,6 +132,10 @@ class Config extends CommonDBTM
             'proxy_secret'    => $proxy_secret,
             'setup'           => SetupGuide::getContext($current_config, $proxy_secret, $jwks_url),
             'crontasks_url'   => CronTask::getSearchURL(),
+            'network'         => NetworkAccess::current() + [
+                // Read by GLPI from its own config/ folder, whatever GLPI_CONFIG_DIR says.
+                'local_define_path' => GLPI_ROOT . '/config/local_define.php',
+            ],
             'log_dir'         => GLPI_LOG_DIR,
             'is_valid'        => self::isValid(),
             'diagnostics_url' => $CFG_GLPI['root_doc'] . '/plugins/grafana/ajax/diagnostics.php',
@@ -218,18 +222,10 @@ class Config extends CommonDBTM
             unset($input['url']);
         }
 
-        // Same server-side allow-list core enforces on its own outbound requests
-        // (GLPI_SERVERSIDE_URL_ALLOWLIST) — isValidWebUrl() above only checks the scheme.
-        // Its GLPI 11 default only rejects an explicit port and credentials in the URL,
-        // not private or link-local hosts: blocking those is up to the admin's allow-list.
-        if (!empty($input['url']) && !\Toolbox::isUrlSafe($input['url'])) {
-            \Session::addMessageAfterRedirect(
-                __('Invalid Grafana URL: not allowed by this instance\'s server-side URL allow-list.', 'grafana'),
-                false,
-                ERROR,
-            );
-            unset($input['url']);
-        }
+        // isValidWebUrl() only checks the scheme. Where the URL may point is
+        // enforced when it's used: GLPI 12's HTTP client refuses private
+        // networks and loopback unless the plugin's context is allowed in
+        // GLPI_SERVERSIDE_URL_ALLOWED_PRIVATE_NETWORKS_CONTEXTS (see APIClient).
 
         return $input;
     }

@@ -48,7 +48,7 @@ switch ($_REQUEST['type']) {
         // the Central tab). config READ is deliberately not accepted here: it's held by
         // GLPI's stock Read-Only profile and would let any such user enumerate every
         // dashboard's metadata by uid.
-        $canView = Session::haveRight('config', UPDATE)
+        $canView = Session::haveRight(\Config::$rightname, UPDATE)
             || DashboardRight::canUserViewDashboard((int) Session::getLoginUserID(), (string) $_REQUEST['uid']);
         if (!$canView) {
             header('HTTP/1.1 403 Forbidden', true, 403);

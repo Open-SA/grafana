@@ -31,7 +31,9 @@
 namespace GlpiPlugin\Grafana\Tests\Unit;
 
 use CronTask;
+use GlpiPlugin\Grafana\APIClient;
 use GlpiPlugin\Grafana\Diagnostics;
+use GlpiPlugin\Grafana\NetworkAccess;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -381,12 +383,12 @@ final class DiagnosticsTest extends TestCase
         $this->assertNull(Diagnostics::apiErrorHint(['exception' => 'something odd']));
 
         $hints = [
-            'GLPI_SERVERSIDE_URL_ALLOWLIST' => ['reason' => 'url_not_allowed'],
-            'resolve'                       => ['curl_errno' => 6],
-            'accepts connections'           => ['curl_errno' => 7],
-            'did not answer in time'        => ['curl_errno' => 28],
-            'certificate'                   => ['curl_errno' => 60],
-            '[auth.basic]'                  => ['curl_errno' => 0, 'http_code' => 401],
+            'local_define.php'              => ['transport' => APIClient::TRANSPORT_BLOCKED],
+            'resolve'                       => ['transport' => APIClient::TRANSPORT_DNS],
+            'accepts connections'           => ['transport' => APIClient::TRANSPORT_CONNECT],
+            'did not answer in time'        => ['transport' => APIClient::TRANSPORT_TIMEOUT],
+            'certificate'                   => ['transport' => APIClient::TRANSPORT_TLS],
+            '[auth.basic]'                  => ['transport' => null, 'http_code' => 401],
             'base URL'                      => ['http_code' => 404],
             'redirect'                      => ['http_code' => 302],
             'proxy/load balancer'           => ['http_code' => 502],
@@ -399,6 +401,55 @@ final class DiagnosticsTest extends TestCase
         // The hint reaches the login result.
         $failed = Diagnostics::checkGrafanaAccount(self::config(), null, 'Unauthorized', 'Check the password.');
         $this->assertSame('Check the password.', array_column($failed, 'hint', 'id')['api_login']);
+    }
+
+    /**
+     * @param list<string>|null $ips
+     *
+     * @return array<string, array{status: string, detail: ?string, hint: ?string}>
+     */
+    private static function reachability(array $contexts, string $proxy, array $exclusions, ?array $ips, string $url = 'http://grafana.internal:3000'): array
+    {
+        $rows = Diagnostics::checkGrafanaReachability(NetworkAccess::describe($contexts, $proxy, 3128, $exclusions), $url, $ips);
+
+        return array_column($rows, null, 'id');
+    }
+
+    public function testGrafanaReachability(): void
+    {
+        // Core defaults, internal Grafana: refused, pointing at the guide.
+        $rows = self::reachability(['Agent', 'Auth'], '', [], ['10.0.0.5']);
+        $this->assertSame(Diagnostics::OK, $rows['outbound_proxy']['status']);
+        $this->assertSame(Diagnostics::ERROR, $rows['private_network']['status']);
+        $this->assertStringContainsString('10.0.0.5', (string) $rows['private_network']['detail']);
+        $this->assertStringContainsString('Setup guide', (string) $rows['private_network']['hint']);
+
+        // Public Grafana: nothing to allow.
+        $this->assertSame(Diagnostics::OK, self::reachability(['Agent'], '', [], ['8.8.8.8'])['private_network']['status']);
+
+        // Context allowed: OK whatever the address.
+        $this->assertSame(Diagnostics::OK, self::reachability([NetworkAccess::CONTEXT], '', [], ['127.0.0.1'])['private_network']['status']);
+
+        // Unresolvable host, no Grafana URL.
+        $this->assertSame(Diagnostics::SKIPPED, self::reachability([], '', [], null)['private_network']['status']);
+        $this->assertSame(Diagnostics::SKIPPED, self::reachability([], '', [], null, '')['private_network']['status']);
+    }
+
+    public function testGrafanaReachabilityThroughGlpisOutboundProxy(): void
+    {
+        // Internal Grafana through the proxy: warn, suggest the exclusion; no private network check.
+        $internal = self::reachability([], 'proxy.example.com', [], ['10.0.0.5']);
+        $this->assertSame(Diagnostics::WARNING, $internal['outbound_proxy']['status']);
+        $this->assertStringContainsString('Proxy exclusions', (string) $internal['outbound_proxy']['hint']);
+        $this->assertSame(Diagnostics::NOT_APPLICABLE, $internal['private_network']['status']);
+
+        // Public Grafana through the proxy: just informative.
+        $this->assertSame(Diagnostics::INFO, self::reachability([], 'proxy.example.com', [], ['8.8.8.8'])['outbound_proxy']['status']);
+
+        // Excluded: direct connection, so the private network check applies again.
+        $excluded = self::reachability([], 'proxy.example.com', [NetworkAccess::CONTEXT], ['10.0.0.5']);
+        $this->assertSame(Diagnostics::OK, $excluded['outbound_proxy']['status']);
+        $this->assertSame(Diagnostics::ERROR, $excluded['private_network']['status']);
     }
 
     public function testCronNeverRunHintDependsOnMode(): void

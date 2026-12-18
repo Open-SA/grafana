@@ -36,7 +36,7 @@ use GlpiPlugin\Grafana\Diagnostics;
  * which is why the config page fetches it on demand instead of on every load.
  */
 
-Session::checkRight('config', UPDATE);
+Session::checkRight(\Config::$rightname, UPDATE);
 
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store');

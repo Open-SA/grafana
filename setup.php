@@ -33,19 +33,22 @@
 use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\Dashboard;
 use GlpiPlugin\Grafana\DashboardRight;
+use GlpiPlugin\Grafana\NetworkAccess;
 use GlpiPlugin\Grafana\SyncQueue;
+use Glpi\Config\ProxyExclusion;
+use Glpi\Config\ProxyExclusions;
 use Glpi\Http\Firewall;
 use Glpi\Http\SessionManager;
 use Glpi\Plugin\Hooks;
 
 require_once __DIR__ . '/src/Config.php';
 
-define('PLUGIN_GRAFANA_VERSION', '1.1.4');
+define('PLUGIN_GRAFANA_VERSION', '1.2.0');
 
 // Minimal GLPI version, inclusive
-define('PLUGIN_GRAFANA_MIN_GLPI', '11.0.0');
+define('PLUGIN_GRAFANA_MIN_GLPI', '12.0.0');
 // Maximum GLPI version, exclusive
-define('PLUGIN_GRAFANA_MAX_GLPI', '11.0.99');
+define('PLUGIN_GRAFANA_MAX_GLPI', '12.0.99');
 
 if (!defined('PLUGINGRAFANA_DIR')) {
     define('PLUGINGRAFANA_DIR', __DIR__);
@@ -86,14 +89,26 @@ function plugin_grafana_boot()
  */
 function plugin_init_grafana()
 {
-    /** @var array $PLUGIN_HOOKS */
-    global $PLUGIN_HOOKS;
+    /**
+     * @var array $PLUGIN_HOOKS
+     * @var array $CFG_GLPI
+     */
+    global $PLUGIN_HOOKS, $CFG_GLPI;
 
-    $PLUGIN_HOOKS['csrf_compliant']['grafana'] = true;
     $PLUGIN_HOOKS['secured_configs']['grafana'] = ['password', 'private_key', 'proxy_secret'];
 
     if (!Plugin::isPluginActive('grafana')) {
         return;
+    }
+
+    // Offered in Setup > General > System > "Proxy exclusions": an internal
+    // Grafana usually can't be reached through GLPI's outbound proxy.
+    if (($CFG_GLPI['possible_proxy_exclusions'] ?? null) instanceof ProxyExclusions) {
+        $CFG_GLPI['possible_proxy_exclusions']->addExclusion(new ProxyExclusion(
+            NetworkAccess::CONTEXT,
+            'Grafana',
+            __('calls to the Grafana API (dashboards, permissions, diagnostics)', 'grafana'),
+        ));
     }
 
     // Registered unconditionally here — no Session::getLoginUserID() guard
@@ -149,7 +164,7 @@ function plugin_version_grafana()
                 'max' => PLUGIN_GRAFANA_MAX_GLPI,
             ],
             'php' => [
-                'min' => '8.2.0',
+                'min' => '8.3.0',
             ],
         ],
     ];
@@ -182,21 +197,4 @@ function plugin_grafana_post_init(): void
 function plugin_grafana_membership_changed($item): void
 {
     SyncQueue::markDirty();
-}
-
-function plugin_grafana_recursive_remove_empty($haystack)
-{
-    foreach ($haystack as $key => $value) {
-        if (is_array($value)) {
-            if (count($value) == 0) {
-                unset($haystack[$key]);
-            } else {
-                $haystack[$key] = plugin_grafana_recursive_remove_empty($haystack[$key]);
-            }
-        } elseif ($haystack[$key] === "") {
-            unset($haystack[$key]);
-        }
-    }
-
-    return $haystack;
 }
