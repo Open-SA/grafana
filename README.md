@@ -2,8 +2,8 @@
 
 | ------        | GLPI 11 | GLPI 10 |
 |-------------|----------|----------|
-| **Download**| [1.1.3](https://github.com/Open-SA/grafana/releases/tag/1.1.3)   | [1.0.3](https://github.com/Open-SA/grafana/releases/tag/1.0.3)   |
-| **Branch** | main    | support/glpi10  |
+| **Download**| [1.1.4](https://github.com/Open-SA/grafana/releases/tag/1.1.4)   | [1.0.3](https://github.com/Open-SA/grafana/releases/tag/1.0.3)   |
+| **Branch** | support/glpi11    | support/glpi10  |
 | **Status** | Latest  | Supported |
 
 ## English version
