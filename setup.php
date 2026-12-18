@@ -183,20 +183,3 @@ function plugin_grafana_membership_changed($item): void
 {
     SyncQueue::markDirty();
 }
-
-function plugin_grafana_recursive_remove_empty($haystack)
-{
-    foreach ($haystack as $key => $value) {
-        if (is_array($value)) {
-            if (count($value) == 0) {
-                unset($haystack[$key]);
-            } else {
-                $haystack[$key] = plugin_grafana_recursive_remove_empty($haystack[$key]);
-            }
-        } elseif ($haystack[$key] === "") {
-            unset($haystack[$key]);
-        }
-    }
-
-    return $haystack;
-}

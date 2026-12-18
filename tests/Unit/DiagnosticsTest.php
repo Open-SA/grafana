@@ -31,6 +31,7 @@
 namespace GlpiPlugin\Grafana\Tests\Unit;
 
 use CronTask;
+use GlpiPlugin\Grafana\APIClient;
 use GlpiPlugin\Grafana\Diagnostics;
 use PHPUnit\Framework\TestCase;
 
@@ -381,12 +382,12 @@ final class DiagnosticsTest extends TestCase
         $this->assertNull(Diagnostics::apiErrorHint(['exception' => 'something odd']));
 
         $hints = [
-            'GLPI_SERVERSIDE_URL_ALLOWLIST' => ['reason' => 'url_not_allowed'],
-            'resolve'                       => ['curl_errno' => 6],
-            'accepts connections'           => ['curl_errno' => 7],
-            'did not answer in time'        => ['curl_errno' => 28],
-            'certificate'                   => ['curl_errno' => 60],
-            '[auth.basic]'                  => ['curl_errno' => 0, 'http_code' => 401],
+            'local_define.php'              => ['transport' => APIClient::TRANSPORT_BLOCKED],
+            'resolve'                       => ['transport' => APIClient::TRANSPORT_DNS],
+            'accepts connections'           => ['transport' => APIClient::TRANSPORT_CONNECT],
+            'did not answer in time'        => ['transport' => APIClient::TRANSPORT_TIMEOUT],
+            'certificate'                   => ['transport' => APIClient::TRANSPORT_TLS],
+            '[auth.basic]'                  => ['transport' => null, 'http_code' => 401],
             'base URL'                      => ['http_code' => 404],
             'redirect'                      => ['http_code' => 302],
             'proxy/load balancer'           => ['http_code' => 502],

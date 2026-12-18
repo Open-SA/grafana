@@ -38,7 +38,7 @@ use GlpiPlugin\Grafana\PermissionSync;
 use GlpiPlugin\Grafana\PluginLog;
 use GlpiPlugin\Grafana\Token;
 
-Session::checkRight("config", UPDATE);
+Session::checkRight(Config::$rightname, UPDATE);
 
 require_once __DIR__ . '/../src/Config.php';
 
@@ -124,25 +124,14 @@ if (isset($_REQUEST["empty_button"])) {
         Html::redirect($url);
     }
 
-    // isValidWebUrl() only checks the scheme. isUrlSafe() adds the instance-wide
-    // server-side allow-list core uses for its own outbound requests
-    // (GLPI_SERVERSIDE_URL_ALLOWLIST) — GLPI sends the stored Basic credential to
-    // this URL on every API call. Its GLPI 11 default only rejects an explicit port
-    // and credentials in the URL, not loopback/link-local/private hosts (eg.
-    // http://169.254.169.254): restricting those is up to the admin's allow-list.
-    if (!empty($input['url']) && !Toolbox::isUrlSafe($input['url'])) {
-        Session::addMessageAfterRedirect(
-            __('Invalid Grafana URL: not allowed by this instance\'s server-side URL allow-list.', 'grafana'),
-            false,
-            ERROR,
-        );
-        $url = GrafanaConfig::getSearchURL();
-        Html::redirect($url);
-    }
+    // isValidWebUrl() only checks the scheme. GLPI sends the stored Basic
+    // credential to this URL on every API call; where it may point is enforced
+    // by GLPI 12's HTTP client when it's used: private networks and loopback
+    // (eg. http://169.254.169.254) are refused unless the admin allows the
+    // plugin's context in GLPI_SERVERSIDE_URL_ALLOWED_PRIVATE_NETWORKS_CONTEXTS.
 
     // proxy_base_url is only ever rendered into the iframe's src attribute — GLPI
-    // itself never issues an outbound request to it, so the server-side allow-list
-    // (isUrlSafe(), above) doesn't apply here, only the scheme check.
+    // itself never issues an outbound request to it, so only the scheme check applies.
     if (!empty($input['proxy_base_url']) && !Toolbox::isValidWebUrl($input['proxy_base_url'])) {
         Session::addMessageAfterRedirect(
             __('Invalid proxy base URL: must be a valid http or https URL.', 'grafana'),

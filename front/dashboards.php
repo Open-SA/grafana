@@ -35,7 +35,7 @@ use Glpi\Application\View\TemplateRenderer;
 // config READ is held by GLPI's stock Read-Only profile, which would let it browse
 // every dashboard/folder title and uid (ajax/extract_json.php below gates the JSON
 // endpoint on the same right precisely so both stay consistent).
-Session::checkRight('config', UPDATE);
+Session::checkRight(\Config::$rightname, UPDATE);
 
 Html::header(
     __('Grafana collections', 'grafana'),

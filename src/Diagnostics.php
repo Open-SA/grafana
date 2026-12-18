@@ -1128,9 +1128,9 @@ final class Diagnostics
     }
 
     /**
-     * "Probably this": what to check for a failed Grafana API call, from
-     * cURL's error number or the HTTP status. Null when nothing more useful
-     * than the raw error can be said.
+     * "Probably this": what to check for a failed Grafana API call, from the
+     * kind of transport failure (APIClient::classifyTransportError()) or the
+     * HTTP status. Null when nothing more useful than the raw error can be said.
      *
      * @param array<string, mixed> $lastError APIClient::getLastError()
      */
@@ -1140,23 +1140,17 @@ final class Diagnostics
             return null;
         }
 
-        if (($lastError['reason'] ?? null) === 'url_not_allowed') {
-            return __('GLPI only contacts URLs matching GLPI_SERVERSIDE_URL_ALLOWLIST. Its default rejects an explicit port (eg. :3000) and credentials in the URL: put Grafana behind the standard port, or extend the allow-list in config/local_define.php.', 'grafana');
-        }
-
-        $curlHints = [
-            6  => __('The GLPI server cannot resolve Grafana\'s host name: check the Grafana URL for typos, and the DNS the GLPI server uses (not your computer\'s).', 'grafana'),
-            7  => __('Nothing accepts connections at that address and port: check that Grafana is running, the port in the Grafana URL, and firewalls between the GLPI server and Grafana.', 'grafana'),
-            28 => __('Grafana did not answer in time: usually a firewall silently dropping the connection between the GLPI server and Grafana, or the wrong address.', 'grafana'),
+        $transportHints = [
+            APIClient::TRANSPORT_BLOCKED => __('GLPI refuses server-side requests to private networks and loopback (localhost, 10.x, 172.16-31.x, 192.168.x, …) by default. If Grafana is on one, allow the plugin in config/local_define.php: see the Setup guide tab.', 'grafana'),
+            APIClient::TRANSPORT_DNS     => __('The GLPI server cannot resolve Grafana\'s host name: check the Grafana URL for typos, and the DNS the GLPI server uses (not your computer\'s).', 'grafana'),
+            APIClient::TRANSPORT_CONNECT => __('Nothing accepts connections at that address and port: check that Grafana is running, the port in the Grafana URL, and firewalls between the GLPI server and Grafana.', 'grafana'),
+            APIClient::TRANSPORT_TIMEOUT => __('Grafana did not answer in time: usually a firewall silently dropping the connection between the GLPI server and Grafana, or the wrong address.', 'grafana'),
+            APIClient::TRANSPORT_TLS     => __('The HTTPS connection failed: the GLPI server most likely does not trust Grafana\'s certificate (self-signed, internal CA, or incomplete chain). Install the CA on the GLPI server, or fix the certificate chain Grafana\'s web server sends.', 'grafana'),
         ];
-        $tlsErrnos = [35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91];
 
-        $errno = (int) ($lastError['curl_errno'] ?? 0);
-        if (isset($curlHints[$errno])) {
-            return $curlHints[$errno];
-        }
-        if (in_array($errno, $tlsErrnos, true)) {
-            return __('The HTTPS connection failed: the GLPI server most likely does not trust Grafana\'s certificate (self-signed, internal CA, or incomplete chain). Install the CA on the GLPI server, or fix the certificate chain Grafana\'s web server sends.', 'grafana');
+        $transport = $lastError['transport'] ?? null;
+        if (is_string($transport) && isset($transportHints[$transport])) {
+            return $transportHints[$transport];
         }
 
         $code = (int) ($lastError['http_code'] ?? 0);
