@@ -202,6 +202,13 @@ final class Diagnostics
 
         $results = self::checkGlpiSide($config, Config::getProxySecret(), self::loadSyncCronTask());
 
+        $grafanaUrl = (string) ($config['url'] ?? '');
+        $results    = array_merge($results, self::checkGrafanaReachability(
+            NetworkAccess::current(),
+            $grafanaUrl,
+            $grafanaUrl !== '' ? NetworkAccess::resolve($grafanaUrl) : null,
+        ));
+
         if (!Config::isValid()) {
             return array_merge($results, self::checksWithoutConnection($config));
         }
@@ -662,6 +669,94 @@ final class Diagnostics
             );
 
         return $results;
+    }
+
+    /**
+     * Whether GLPI 12's HTTP client may reach Grafana: its outbound proxy and
+     * the private network restriction (see NetworkAccess).
+     *
+     * @param array{context: string, context_allowed: bool, outbound_proxy: ?string, proxy_excluded: bool, via_proxy: bool, ...} $network NetworkAccess::describe()
+     * @param list<string>|null $ips Grafana's addresses as resolved by the GLPI server, null if they couldn't be
+     *
+     * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
+     */
+    public static function checkGrafanaReachability(array $network, string $grafanaUrl, ?array $ips): array
+    {
+        $g          = self::GROUP_GLPI;
+        $proxyLabel = __('GLPI\'s outbound proxy', 'grafana');
+        $netLabel   = __('Private network access', 'grafana');
+        $private    = $ips === null ? [] : array_values(array_filter($ips, [NetworkAccess::class, 'isPrivateIp']));
+        $exclusionHint = __('Exclude "Grafana" in Setup > General > System > Proxy exclusions so GLPI connects to it directly.', 'grafana');
+
+        if ($network['outbound_proxy'] === null) {
+            $proxy = self::result('outbound_proxy', $g, $proxyLabel, self::OK, __('None configured: GLPI connects to Grafana directly.', 'grafana'));
+        } elseif ($network['proxy_excluded']) {
+            $proxy = self::result(
+                'outbound_proxy',
+                $g,
+                $proxyLabel,
+                self::OK,
+                sprintf(__('%s is configured, but "Grafana" is in its exclusions: GLPI connects to Grafana directly.', 'grafana'), $network['outbound_proxy']),
+            );
+        } else {
+            $proxy = self::result(
+                'outbound_proxy',
+                $g,
+                $proxyLabel,
+                // Fine for a Grafana on the Internet, unlikely to work for an internal one.
+                $private !== [] ? self::WARNING : self::INFO,
+                sprintf(__('Requests to Grafana go through %s.', 'grafana'), $network['outbound_proxy']),
+                $private !== [] ? $exclusionHint : null,
+            );
+        }
+
+        if ($network['via_proxy']) {
+            $net = self::result(
+                'private_network',
+                $g,
+                $netLabel,
+                self::NOT_APPLICABLE,
+                __('Requests go through GLPI\'s outbound proxy, which GLPI trusts to filter destinations: the private network restriction does not apply.', 'grafana'),
+            );
+        } elseif (trim($grafanaUrl) === '') {
+            $net = self::result('private_network', $g, $netLabel, self::SKIPPED, __('Needs the Grafana URL (Connection tab).', 'grafana'));
+        } elseif ($network['context_allowed']) {
+            $net = self::result(
+                'private_network',
+                $g,
+                $netLabel,
+                self::OK,
+                sprintf(__('%s is allowed in GLPI_SERVERSIDE_URL_ALLOWED_PRIVATE_NETWORKS_CONTEXTS.', 'grafana'), $network['context']),
+            );
+        } elseif ($ips === null) {
+            $net = self::result(
+                'private_network',
+                $g,
+                $netLabel,
+                self::SKIPPED,
+                __('The GLPI server could not resolve Grafana\'s host name, so whether it is on a private network is unknown.', 'grafana'),
+                self::apiErrorHint(['transport' => APIClient::TRANSPORT_DNS]),
+            );
+        } elseif ($private !== []) {
+            $net = self::result(
+                'private_network',
+                $g,
+                $netLabel,
+                self::ERROR,
+                sprintf(__('Grafana resolves to %s, a private network or loopback address: GLPI refuses to connect to it.', 'grafana'), implode(', ', $private)),
+                self::apiErrorHint(['transport' => APIClient::TRANSPORT_BLOCKED]),
+            );
+        } else {
+            $net = self::result(
+                'private_network',
+                $g,
+                $netLabel,
+                self::OK,
+                sprintf(__('Grafana resolves to %s, a public address: no exception needed.', 'grafana'), implode(', ', $ips)),
+            );
+        }
+
+        return [$proxy, $net];
     }
 
     /**

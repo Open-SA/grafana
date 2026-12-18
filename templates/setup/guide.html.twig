@@ -39,6 +39,7 @@
  # Variables:
  #   setup          array   SetupGuide::getContext()
  #   crontasks_url  string  Setup > Automatic actions
+ #   network        array   NetworkAccess::current() + local_define_path
  #   log_dir        string  GLPI_LOG_DIR
  # -------------------------------------------------------------------------
  #}
@@ -91,7 +92,7 @@
         <div class="col-md-6" data-setup-show="mode:proxy glpi_ws:nginx">
             <label class="form-label" for="grafana_setup_php_fpm">{{ __('PHP-FPM used by GLPI', 'grafana') }}</label>
             <input type="text" class="form-control" id="grafana_setup_php_fpm"
-                   data-setup-input-source="php-fpm" placeholder="unix:/run/php/php8.2-fpm.sock" autocomplete="off">
+                   data-setup-input-source="php-fpm" placeholder="unix:/run/php/php8.3-fpm.sock" autocomplete="off">
             <small class="text-muted">{{ __('unix:/path/to/socket or host:port, as in your GLPI fastcgi_pass.', 'grafana') }}</small>
         </div>
         <div class="col-12 d-flex align-items-center gap-2" data-setup-show="mode:proxy">
@@ -102,6 +103,24 @@
             <small class="text-muted">{{ __('The web servers and addresses above are remembered in this browser only, never sent to GLPI.', 'grafana') }}</small>
         </div>
     </div>
+
+    {# ──────────── Both setups: GLPI's server calls Grafana's API ──────────── #}
+    <h4>{{ __('Let GLPI reach Grafana\'s API', 'grafana') }}</h4>
+    <p>{{ __('Needed by both setups: GLPI calls Grafana\'s API from the server (dashboard list, permissions, diagnostics). GLPI refuses server-side requests to private networks and loopback (localhost, 10.x, 172.16-31.x, 192.168.x, …) unless they are allowed for the plugin.', 'grafana') }}</p>
+    {% if network.via_proxy %}
+        <div class="alert alert-info">
+            {{ __('GLPI sends these requests through its outbound proxy (%s), so the private network restriction does not apply. An internal Grafana is usually not reachable through that proxy, though: in that case exclude "Grafana" in Setup > General > System > Proxy exclusions, and allow the plugin below.', 'grafana')|format(network.outbound_proxy) }}
+        </div>
+    {% elseif network.outbound_proxy is not null %}
+        <p class="text-muted">{{ __('"Grafana" is excluded from GLPI\'s outbound proxy (%s): GLPI connects to it directly.', 'grafana')|format(network.outbound_proxy) }}</p>
+    {% endif %}
+    {% if network.context_allowed %}
+        <p><span class="badge bg-success">{{ __('Already allowed', 'grafana') }}</span></p>
+    {% else %}
+        <p>{{ __('If Grafana is on a private network or loopback (most installs), add this to %s, creating the file if needed. The list keeps the contexts GLPI allows today: defining the constant replaces the default one. If the file already defines it, add the plugin\'s line to that list instead (a second define fails).', 'grafana')|format(network.local_define_path) }}</p>
+        {{ guide.block('grafana_setup_local_define', 'glpi/local_define', network) }}
+        <p class="text-muted">{{ __('PHP reads it on the next request: no restart needed (unless OPcache is set not to check timestamps). Then run the Diagnostics tab.', 'grafana') }}</p>
+    {% endif %}
 
     {# ───────────────────────── With the reverse proxy ───────────────────────── #}
     <ol class="grafana-setup-steps" data-setup-show="mode:proxy">

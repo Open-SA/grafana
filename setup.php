@@ -33,7 +33,10 @@
 use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\Dashboard;
 use GlpiPlugin\Grafana\DashboardRight;
+use GlpiPlugin\Grafana\NetworkAccess;
 use GlpiPlugin\Grafana\SyncQueue;
+use Glpi\Config\ProxyExclusion;
+use Glpi\Config\ProxyExclusions;
 use Glpi\Http\Firewall;
 use Glpi\Http\SessionManager;
 use Glpi\Plugin\Hooks;
@@ -86,13 +89,26 @@ function plugin_grafana_boot()
  */
 function plugin_init_grafana()
 {
-    /** @var array $PLUGIN_HOOKS */
-    global $PLUGIN_HOOKS;
+    /**
+     * @var array $PLUGIN_HOOKS
+     * @var array $CFG_GLPI
+     */
+    global $PLUGIN_HOOKS, $CFG_GLPI;
 
     $PLUGIN_HOOKS['secured_configs']['grafana'] = ['password', 'private_key', 'proxy_secret'];
 
     if (!Plugin::isPluginActive('grafana')) {
         return;
+    }
+
+    // Offered in Setup > General > System > "Proxy exclusions": an internal
+    // Grafana usually can't be reached through GLPI's outbound proxy.
+    if (($CFG_GLPI['possible_proxy_exclusions'] ?? null) instanceof ProxyExclusions) {
+        $CFG_GLPI['possible_proxy_exclusions']->addExclusion(new ProxyExclusion(
+            NetworkAccess::CONTEXT,
+            'Grafana',
+            __('calls to the Grafana API (dashboards, permissions, diagnostics)', 'grafana'),
+        ));
     }
 
     // Registered unconditionally here — no Session::getLoginUserID() guard

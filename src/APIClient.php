@@ -209,15 +209,11 @@ class APIClient extends CommonGLPI
     /**
      * GLPI's outbound HTTP client, in the plugin's own context.
      *
-     * GLPI 12 refuses server-side requests to private networks and loopback
-     * unless the context is listed in GLPI_SERVERSIDE_URL_ALLOWED_PRIVATE_NETWORKS_CONTEXTS
-     * (config/local_define.php) — the check is made on the resolved address,
-     * at connection time. The same context decides whether GLPI's outbound
-     * proxy is used (Setup > General > Proxy, "proxy exclusions").
+     * What that context allows (private networks, outbound proxy): see NetworkAccess.
      */
     private static function httpClient(): HttpClient
     {
-        return new HttpClient(context: Config::class);
+        return new HttpClient(context: NetworkAccess::CONTEXT);
     }
 
     /**

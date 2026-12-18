@@ -132,6 +132,10 @@ class Config extends CommonDBTM
             'proxy_secret'    => $proxy_secret,
             'setup'           => SetupGuide::getContext($current_config, $proxy_secret, $jwks_url),
             'crontasks_url'   => CronTask::getSearchURL(),
+            'network'         => NetworkAccess::current() + [
+                // Read by GLPI from its own config/ folder, whatever GLPI_CONFIG_DIR says.
+                'local_define_path' => GLPI_ROOT . '/config/local_define.php',
+            ],
             'log_dir'         => GLPI_LOG_DIR,
             'is_valid'        => self::isValid(),
             'diagnostics_url' => $CFG_GLPI['root_doc'] . '/plugins/grafana/ajax/diagnostics.php',
