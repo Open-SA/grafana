@@ -40,12 +40,12 @@ use Glpi\Plugin\Hooks;
 
 require_once __DIR__ . '/src/Config.php';
 
-define('PLUGIN_GRAFANA_VERSION', '1.1.4');
+define('PLUGIN_GRAFANA_VERSION', '1.2.0');
 
 // Minimal GLPI version, inclusive
-define('PLUGIN_GRAFANA_MIN_GLPI', '11.0.0');
+define('PLUGIN_GRAFANA_MIN_GLPI', '12.0.0');
 // Maximum GLPI version, exclusive
-define('PLUGIN_GRAFANA_MAX_GLPI', '11.0.99');
+define('PLUGIN_GRAFANA_MAX_GLPI', '12.0.99');
 
 if (!defined('PLUGINGRAFANA_DIR')) {
     define('PLUGINGRAFANA_DIR', __DIR__);
@@ -149,7 +149,7 @@ function plugin_version_grafana()
                 'max' => PLUGIN_GRAFANA_MAX_GLPI,
             ],
             'php' => [
-                'min' => '8.2.0',
+                'min' => '8.3.0',
             ],
         ],
     ];

@@ -41,7 +41,7 @@ phpcs:
 
 php-cs-fixer:
   stage: lint
-  image: php:8.2-cli
+  image: php:8.3-cli
   tags:
     - opensa
     - docker
@@ -73,12 +73,12 @@ sonarqube-check:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
-# Sintaxis contra PHP 8.2 (el mínimo que soporta GLPI 11), más la cabecera de licencia
+# Sintaxis contra PHP 8.3 (el mínimo que soporta GLPI 12), más la cabecera de licencia
 # (convención de Teclib, de glpi-project/tools). Usa la misma imagen que phpstan/psalm
-# porque ya trae PHP 8.2 + composer; no necesita copiarse dentro de GLPI.
+# porque ya trae PHP 8.3 + composer; no necesita copiarse dentro de GLPI.
 parallel-lint:
   stage: lint
-  image: ghcr.io/glpi-project/githubactions-glpi-apache:php-8.2-glpi-11.0.x
+  image: ghcr.io/glpi-project/githubactions-glpi-apache:php-8.3-glpi-12.0.x
   tags:
     - opensa
     - docker
@@ -98,7 +98,7 @@ parallel-lint:
 # actually run against real GLPI core types.
 phpstan:
   stage: lint
-  image: ghcr.io/glpi-project/githubactions-glpi-apache:php-8.2-glpi-11.0.x
+  image: ghcr.io/glpi-project/githubactions-glpi-apache:php-8.3-glpi-12.0.x
   tags:
     - opensa
     - docker
@@ -114,7 +114,7 @@ phpstan:
 
 psalm:
   stage: lint
-  image: ghcr.io/glpi-project/githubactions-glpi-apache:php-8.2-glpi-11.0.x
+  image: ghcr.io/glpi-project/githubactions-glpi-apache:php-8.3-glpi-12.0.x
   tags:
     - opensa
     - docker
