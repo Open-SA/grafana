@@ -3,3 +3,6 @@ dist/
 *.min.*
 vendor/*
 var/
+.phpunit.result.cache
+.phpunit.cache/
+tests/files/_logs/*

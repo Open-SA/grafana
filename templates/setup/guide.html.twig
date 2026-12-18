@@ -1,0 +1,226 @@
+{#
+ # -------------------------------------------------------------------------
+ # Grafana plugin for GLPI
+ # -------------------------------------------------------------------------
+ #
+ # LICENSE
+ #
+ # This file is part of Grafana.
+ #
+ # Grafana is free software; you can redistribute it and/or modify
+ # it under the terms of the GNU General Public License as published by
+ # the Free Software Foundation; either version 2 of the License, or
+ # (at your option) any later version.
+ #
+ # Grafana is distributed in the hope that it will be useful,
+ # but WITHOUT ANY WARRANTY; without even the implied warranty of
+ # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ # GNU General Public License for more details.
+ #
+ # You should have received a copy of the GNU General Public License
+ # along with Grafana. If not, see <http://www.gnu.org/licenses/>.
+ # -------------------------------------------------------------------------
+ # @copyright Copyright (C) 2025 by Grafana plugin team.
+ # @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ # @link      https://github.com/Open-Sa/grafana
+ # -------------------------------------------------------------------------
+ #}
+
+{#
+ # -------------------------------------------------------------------------
+ # Grafana plugin for GLPI
+ # -------------------------------------------------------------------------
+ # Setup guide tab: step-by-step instructions with config blocks generated
+ # from the plugin's own config (templates/setup/*). Every variant (proxy or
+ # JWT, nginx or Apache) is rendered; public/js/grafana.js only toggles which
+ # one is visible and fills <grafana-upstream>/<php-fpm> placeholders from the
+ # inputs below — those inputs are never submitted or saved.
+ #
+ # Variables:
+ #   setup          array   SetupGuide::getContext()
+ #   crontasks_url  string  Setup > Automatic actions
+ #   log_dir        string  GLPI_LOG_DIR
+ # -------------------------------------------------------------------------
+ #}
+
+{% macro block(id, template, setup) %}
+    <div class="grafana-setup-block-wrapper mb-3">
+        <button type="button" class="btn btn-sm btn-outline-secondary grafana-copy-clipboard grafana-setup-copy"
+                data-copy-target="{{ id }}">
+            <i class="ti ti-clipboard grafana-copy-icon"></i>
+            <span class="grafana-copy-text">{{ __('Copy', 'grafana') }}</span>
+        </button>
+        <pre class="grafana-setup-block" id="{{ id }}">{{ include('@grafana/setup/' ~ template ~ '.html.twig', setup, with_context = false) }}</pre>
+    </div>
+{% endmacro %}
+{% import _self as guide %}
+
+<div class="grafana-setup-guide">
+    <p class="text-muted">
+        {{ __('Step-by-step setup with config blocks generated from this plugin\'s configuration. Values GLPI cannot know are shown as placeholders: fill them in below (kept in this browser only, never sent to GLPI), or edit them after pasting. Values missing from the plugin configuration are shown in red — fix them in the other tabs and reload.', 'grafana') }}
+    </p>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <label class="form-label" for="grafana_setup_mode">{{ __('Set up', 'grafana') }}</label>
+            <select class="form-select" id="grafana_setup_mode" data-setup-toggle="mode">
+                <option value="proxy" {{ setup.proxy_enabled ? 'selected' : '' }}>{{ __('With the reverse proxy (recommended)', 'grafana') }}</option>
+                <option value="jwt" {{ setup.proxy_enabled ? '' : 'selected' }}>{{ __('Without the reverse proxy (token in the URL)', 'grafana') }}</option>
+            </select>
+        </div>
+        <div class="col-md-4" data-setup-show="mode:proxy">
+            <label class="form-label" for="grafana_setup_glpi_ws">{{ __('Web server serving GLPI', 'grafana') }}</label>
+            <select class="form-select" id="grafana_setup_glpi_ws" data-setup-toggle="glpi_ws">
+                <option value="nginx">nginx</option>
+                <option value="apache">Apache</option>
+            </select>
+        </div>
+        <div class="col-md-4" data-setup-show="mode:proxy">
+            <label class="form-label" for="grafana_setup_grafana_ws">{{ __('Web server directly in front of Grafana', 'grafana') }}</label>
+            <select class="form-select" id="grafana_setup_grafana_ws" data-setup-toggle="grafana_ws">
+                <option value="nginx">nginx</option>
+                <option value="apache">Apache</option>
+            </select>
+        </div>
+        <div class="col-md-6" data-setup-show="mode:proxy glpi_ws:nginx">
+            <label class="form-label" for="grafana_setup_upstream">{{ __('How GLPI\'s web server reaches Grafana', 'grafana') }}</label>
+            <input type="text" class="form-control" id="grafana_setup_upstream"
+                   data-setup-input-source="grafana-upstream" placeholder="http://127.0.0.1:3000" autocomplete="off">
+            <small class="text-muted">{{ __('scheme://host[:port] — not necessarily the public Grafana URL.', 'grafana') }}</small>
+        </div>
+        <div class="col-md-6" data-setup-show="mode:proxy glpi_ws:nginx">
+            <label class="form-label" for="grafana_setup_php_fpm">{{ __('PHP-FPM used by GLPI', 'grafana') }}</label>
+            <input type="text" class="form-control" id="grafana_setup_php_fpm"
+                   data-setup-input-source="php-fpm" placeholder="unix:/run/php/php8.2-fpm.sock" autocomplete="off">
+            <small class="text-muted">{{ __('unix:/path/to/socket or host:port, as in your GLPI fastcgi_pass.', 'grafana') }}</small>
+        </div>
+        <div class="col-12 d-flex align-items-center gap-2" data-setup-show="mode:proxy">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="grafana_setup_forget">
+                <i class="ti ti-eraser"></i>
+                <span>{{ __('Forget these values', 'grafana') }}</span>
+            </button>
+            <small class="text-muted">{{ __('The web servers and addresses above are remembered in this browser only, never sent to GLPI.', 'grafana') }}</small>
+        </div>
+    </div>
+
+    {# ───────────────────────── With the reverse proxy ───────────────────────── #}
+    <ol class="grafana-setup-steps" data-setup-show="mode:proxy">
+        <li>
+            <h4>{{ __('Proxy base URL and embed path', 'grafana') }}</h4>
+            <p>{{ __('In the Reverse proxy tab, "Proxy base URL" must be the URL the browser uses for GLPI (the origin holding the GLPI session cookie) and "Proxy embed path" the location used below.', 'grafana') }}</p>
+            {% if not setup.proxy_base_url_set %}
+                <div class="alert alert-warning">
+                    {{ __('"Proxy base URL" is empty, so the iframe uses the Grafana URL instead. That is only correct if your web server serves Grafana under that same domain — normally it should be your GLPI URL.', 'grafana') }}
+                </div>
+            {% endif %}
+            {% if setup.embed_path is null %}
+                <div class="alert alert-danger">
+                    {{ __('"Proxy embed path" is empty or uses characters the generated config cannot use as-is (allowed: letters, digits, . _ ~ - and /). Fix it in the Reverse proxy tab and reload.', 'grafana') }}
+                </div>
+            {% endif %}
+        </li>
+
+        <li>
+            <h4>{{ __('Web server serving GLPI', 'grafana') }}</h4>
+            <div data-setup-show="glpi_ws:nginx">
+                <p>{{ __('In the http {} block of nginx.conf:', 'grafana') }}</p>
+                {{ guide.block('grafana_setup_nginx_map', 'nginx/http_map', setup) }}
+                <p>{{ __('Two include files used by every location below:', 'grafana') }}</p>
+                {{ guide.block('grafana_setup_nginx_auth', 'nginx/snippet_auth', setup) }}
+                {{ guide.block('grafana_setup_nginx_upstream', 'nginx/snippet_upstream', setup) }}
+                <p>{{ __('In the server block serving your GLPI URL:', 'grafana') }}</p>
+                {{ guide.block('grafana_setup_nginx_glpi', 'nginx/glpi_server', setup) }}
+                <ul class="text-muted">
+                    <li>{{ __('Requires ngx_http_auth_request_module: on Debian/Ubuntu install nginx-extras or nginx-full, then restart nginx (a reload does not load new modules).', 'grafana') }}</li>
+                    <li>{{ __('If another proxy sits in front of this nginx (TLS termination, Nginx Proxy Manager, a load balancer…), it must forward the Upgrade and Connection headers unchanged, or Grafana Live fails with a bare 400.', 'grafana') }}</li>
+                </ul>
+            </div>
+            <div data-setup-show="glpi_ws:apache">
+                <div class="alert alert-warning">
+                    <p>{{ __('Apache has no built-in equivalent of nginx\'s auth_request, which the reverse proxy relies on to ask GLPI, on every request, which user is logged in. mod_authnz_fcgi is the closest module, but it cannot call GLPI\'s check endpoint through PHP-FPM, and mod_lua cannot make subrequests. No config is generated for this side.', 'grafana') }}</p>
+                    <p class="mb-0">{{ __('Options: put nginx in front of Apache for the embed path (choose nginx above to generate that config), or use the setup without the reverse proxy.', 'grafana') }}</p>
+                </div>
+            </div>
+        </li>
+
+        <li>
+            <h4>{{ __('Grafana configuration', 'grafana') }}</h4>
+            {{ guide.block('grafana_setup_ini_proxy', 'grafana_ini/proxy', setup) }}
+        </li>
+
+        <li>
+            <h4>{{ __('Web server directly in front of Grafana — mandatory', 'grafana') }}</h4>
+            <p>{{ __('Without this, anyone reaching the Grafana URL directly can send X-WEBAUTH-USER themselves and log in as any Grafana user. Only requests carrying the proxy shared secret keep that header.', 'grafana') }}</p>
+            <div data-setup-show="grafana_ws:nginx">
+                {{ guide.block('grafana_setup_nginx_grafana', 'nginx/grafana_side', setup) }}
+            </div>
+            <div data-setup-show="grafana_ws:apache">
+                <div class="alert alert-info">
+                    {{ __('Example only: it uses standard Apache modules but has not been tested against a real installation — verify it before relying on it.', 'grafana') }}
+                </div>
+                {{ guide.block('grafana_setup_apache_grafana', 'apache/grafana_side', setup) }}
+            </div>
+            <p class="text-muted">{{ __('Regenerating the proxy shared secret (Diagnostics tab) breaks the proxy until the new value is pasted on both sides.', 'grafana') }}</p>
+        </li>
+
+        <li>
+            <h4>{{ __('Enable the reverse proxy', 'grafana') }}</h4>
+            {% if setup.proxy_enabled %}
+                <p><span class="badge bg-success">{{ __('Already enabled', 'grafana') }}</span></p>
+            {% else %}
+                <p>{{ __('Once everything above is in place, check "Route dashboards through a reverse proxy" in the Reverse proxy tab and save.', 'grafana') }}</p>
+            {% endif %}
+        </li>
+    </ol>
+
+    {# ─────────────────────── Without the reverse proxy ─────────────────────── #}
+    <ol class="grafana-setup-steps" data-setup-show="mode:jwt">
+        <li>
+            <h4>{{ __('Grafana configuration', 'grafana') }}</h4>
+            {{ guide.block('grafana_setup_ini_jwt', 'grafana_ini/jwt', setup) }}
+        </li>
+        <li>
+            <h4>{{ __('Check that Grafana can reach the JWKS URL', 'grafana') }}</h4>
+            <p>{{ __('Run this from the Grafana server itself: it must answer 200 with a JSON body containing "keys". A redirect or an HTML page means something in front of GLPI (SSO, a firewall…) is blocking it.', 'grafana') }}</p>
+            <div class="grafana-setup-block-wrapper mb-3">
+                <button type="button" class="btn btn-sm btn-outline-secondary grafana-copy-clipboard grafana-setup-copy"
+                        data-copy-target="grafana_setup_jwks_curl">
+                    <i class="ti ti-clipboard grafana-copy-icon"></i>
+                    <span class="grafana-copy-text">{{ __('Copy', 'grafana') }}</span>
+                </button>
+                <pre class="grafana-setup-block" id="grafana_setup_jwks_curl">curl -v {{ setup.jwks_url }}</pre>
+            </div>
+        </li>
+        <li>
+            <h4>{{ __('Keep the reverse proxy disabled', 'grafana') }}</h4>
+            {% if setup.proxy_enabled %}
+                <div class="alert alert-warning">{{ __('"Route dashboards through a reverse proxy" is currently enabled: uncheck it in the Reverse proxy tab and save.', 'grafana') }}</div>
+            {% else %}
+                <p><span class="badge bg-success">{{ __('Already disabled', 'grafana') }}</span></p>
+            {% endif %}
+        </li>
+    </ol>
+
+    {# ───────────────────────────── Both setups ───────────────────────────── #}
+    {% if setup.auth_mode == 'per_user' %}
+        <h4>{{ __('Per-user authentication mode requirements', 'grafana') }}</h4>
+        <ul>
+            <li>{{ __('The Grafana user configured in the Connection tab must be a Grafana Server Admin (not just an organization admin): the plugin creates accounts through the admin API.', 'grafana') }}</li>
+            <li>
+                {{ __('The automatic action "Sync Grafana dashboard permissions" must be enabled: it pushes group, profile and entity membership changes to Grafana.', 'grafana') }}
+                <a href="{{ crontasks_url }}">{{ __('Automatic actions', 'grafana') }}</a>
+            </li>
+        </ul>
+    {% endif %}
+
+    <h4>{{ __('Troubleshooting', 'grafana') }}</h4>
+    <ul>
+        <li>{{ __('Rejected requests are logged by the plugin itself, not by the web server: see grafana-errors.log (and grafana.log for accepted ones) in %s.', 'grafana')|format(log_dir) }}</li>
+        <li data-setup-show="mode:proxy">{{ __('Dashboard loads but panels stay empty: the auth_check location is missing "fastcgi_param REQUEST_METHOD GET".', 'grafana') }}</li>
+        <li data-setup-show="mode:proxy">{{ __('Grafana shows "Page not found" inside the iframe: the appSubUrl sub_filter is missing or the embed path does not match.', 'grafana') }}</li>
+        <li data-setup-show="mode:proxy">{{ __('Blank iframe: check the browser console for a mixed-content error, fixed by the proxy_redirect line.', 'grafana') }}</li>
+        <li data-setup-show="mode:proxy">{{ __('Grafana\'s own login page inside the iframe: the proxy shared secret differs between both web servers, or GLPI rejected the user (see the log above).', 'grafana') }}</li>
+        <li data-setup-show="mode:proxy">{{ __('Grafana Live websocket fails with 400: [live] allowed_origins is missing, or a proxy in front strips the Upgrade/Connection headers.', 'grafana') }}</li>
+        <li data-setup-show="mode:jwt">{{ __('Grafana logs "failed to verify JWT": run the curl check above; if it works, restart Grafana so it fetches the keys again.', 'grafana') }}</li>
+    </ul>
+</div>

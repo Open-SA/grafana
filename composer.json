@@ -4,18 +4,18 @@
     "type": "glpi-plugin",
     "license": "GPL-2.0-or-later",
     "require": {
-        "php": ">=8.2",
-        "guzzlehttp/guzzle": "^7.0",
-        "lcobucci/jwt": "^5.4"
+        "php": ">=8.2"
     },
     "require-dev": {
         "glpi-project/tools": "^0.8",
         "squizlabs/php_codesniffer": "^4.0.2",
         "phpstan/phpstan": "^2.0",
+        "phpstan/phpstan-deprecation-rules": "^2.0",
         "glpi-project/phpstan-glpi": "^1.0",
         "vimeo/psalm": "^6.0",
         "friendsofphp/php-cs-fixer": "^3.95",
-        "php-parallel-lint/php-parallel-lint": "^1.4"
+        "php-parallel-lint/php-parallel-lint": "^1.4",
+        "phpunit/phpunit": "^11.0"
     },
     "config": {
         "optimize-autoloader": true,
@@ -33,10 +33,15 @@
             ]
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "GlpiPlugin\\Grafana\\Tests\\": "tests/"
+        }
+    },
     "scripts": {
         "setup-dev": [
             "git config core.hooksPath .git-hooks",
-            "chmod +x .git-hooks/pre-commit",
+            "chmod +x .git-hooks/pre-commit .git-hooks/pre-push",
             "echo 'Git hooks configured';"
         ]
     }

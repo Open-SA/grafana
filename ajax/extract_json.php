@@ -30,8 +30,6 @@
  * -------------------------------------------------------------------------
  */
 
-include('../../../inc/includes.php');
-
 use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\DashboardRight;
 
@@ -45,9 +43,12 @@ if (!isset($_REQUEST['uid']) || !isset($_REQUEST['type'])) {
 
 switch ($_REQUEST['type']) {
     case 'dashboard':
-        // Config READ grants access to the full dashboard specs page, so allow JSON too.
-        // Otherwise fall back to per-dashboard profile rights (used from the Central tab).
-        $canView = Session::haveRight('config', READ)
+        // Config UPDATE grants access to the full dashboard specs page (front/dashboards.php),
+        // so allow JSON too. Otherwise fall back to per-dashboard profile rights (used from
+        // the Central tab). config READ is deliberately not accepted here: it's held by
+        // GLPI's stock Read-Only profile and would let any such user enumerate every
+        // dashboard's metadata by uid.
+        $canView = Session::haveRight('config', UPDATE)
             || DashboardRight::canUserViewDashboard((int) Session::getLoginUserID(), (string) $_REQUEST['uid']);
         if (!$canView) {
             header('HTTP/1.1 403 Forbidden', true, 403);

@@ -1,0 +1,38 @@
+#!/bin/sh
+
+# Corre la suite completa de PHPUnit (unitarios + funcionales) antes de un push a dev.
+# Los funcionales tardan minutos, por eso no van en el pre-commit. En el push de cualquier
+# otra rama no corre nada. Para saltearlo en un caso puntual: git push --no-verify
+
+PROTECTED_BRANCH="refs/heads/dev"
+ZERO_SHA="0000000000000000000000000000000000000000"
+
+# git pasa una línea por cada ref que se pushea: <ref local> <sha local> <ref remota> <sha remoto>
+RUN_TESTS=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+    # Borrar la rama remota no necesita tests.
+    if [ "$remote_ref" = "$PROTECTED_BRANCH" ] && [ "$local_sha" != "$ZERO_SHA" ]; then
+        RUN_TESTS=1
+    fi
+done
+
+if [ "$RUN_TESTS" -eq 0 ]; then
+    echo "pre-push: no es un push a dev, se saltean los tests."
+    exit 0
+fi
+
+echo "\n==================================================\n"
+echo "Push a dev: corriendo la suite completa de PHPUnit (unitarios + funcionales)...\n"
+
+./vendor/bin/phpunit
+
+PHPUNIT_RESULT=$?
+if [ "$PHPUNIT_RESULT" -ne 0 ]; then
+    echo "\nPHPUnit falló: no se hace el push. Corregí los tests y volvé a intentar.\n"
+    exit 1
+fi
+
+echo "Todos los tests pasaron :)"
+echo "\n==================================================\n"
+
+exit 0

@@ -32,9 +32,10 @@ use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\APIClient;
 use Glpi\Application\View\TemplateRenderer;
 
-include('../../../inc/includes.php');
-
-Session::checkRight('config', READ);
+// config READ is held by GLPI's stock Read-Only profile, which would let it browse
+// every dashboard/folder title and uid (ajax/extract_json.php below gates the JSON
+// endpoint on the same right precisely so both stay consistent).
+Session::checkRight('config', UPDATE);
 
 Html::header(
     __('Grafana collections', 'grafana'),

@@ -63,7 +63,7 @@ class Dashboard extends CommonDBTM
         switch ($item->getType()) {
             case 'Central':
                 if (DashboardRight::canUserViewDashboards((int) Session::getLoginUserID())) {
-                    return self::createTabEntry(self::getTypeName(), 0, -1, 'ti ti-chart-infographic');
+                    return self::createTabEntry(self::getTypeName(), 0, null, 'ti ti-chart-infographic');
                 }
 
                 break;
@@ -93,14 +93,25 @@ class Dashboard extends CommonDBTM
     /**
      * Display central tab.
      *
-     * @param Central $item
-     * @param number $withtemplate
+     * @param Central    $item
+     * @param int|string $withtemplate
+     * @param bool       $is_helpdesk
      *
      * @return void
      */
     public static function showForCentral(Central $item, $withtemplate = 0, $is_helpdesk = false)
     {
         global $CFG_GLPI;
+
+        $userId = (int) Session::getLoginUserID();
+        if (!DashboardRight::canUserViewDashboards($userId)) {
+            // Every caller must earn the API call: front/selfservice.php has no
+            // tab-registration gate of its own (unlike the Central tab, see
+            // getTabNameForItem()/displayTabContentForItem() above), so without this
+            // a self-service user with zero grants would still trigger a live
+            // Grafana request and, on failure, see the raw error.
+            return;
+        }
 
         $apiclient = new APIClient();
 
@@ -112,7 +123,6 @@ class Dashboard extends CommonDBTM
             $apiError   = $apiclient->getLastError();
             $dashboards = [];
         } elseif (is_array($dashboards)) {
-            $userId     = (int) Session::getLoginUserID();
             $dashboards = array_filter(
                 $dashboards,
                 function ($dashboard) use ($userId) {
@@ -162,23 +172,62 @@ class Dashboard extends CommonDBTM
             ],
         );
 
-        $config = Config::getConfig();
+        $config       = Config::getConfig();
+        $proxyEnabled = (bool) ($config['proxy_enabled'] ?? false);
 
-        if (empty($config['private_key']) || empty($config['public_key'])) {
-            TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
-                'dropdown'     => $dropdown,
-                'keys_missing' => true,
-            ]);
-            return;
+        // The reverse-proxy path (see README) asserts identity itself via
+        // the session cookie on every request — there is no JWT to mint, no
+        // RSA keys needed, and nothing to refresh client-side.
+        $token_string = false;
+        if (!$proxyEnabled) {
+            if (empty($config['private_key']) || empty($config['public_key'])) {
+                TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
+                    'dropdown'     => $dropdown,
+                    'keys_missing' => true,
+                ]);
+                return;
+            }
+
+            $token_string = Token::mint($config);
+            if ($token_string === false) {
+                // Not an API-failure message (api_error, below): this can
+                // reach a plain end user with no GLPI admin rights, so it
+                // stays generic — no mention of Grafana accounts, tokens,
+                // or anything internal.
+                $accessError = __("You don't have access to this dashboard yet. Contact an administrator.", 'grafana');
+                TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
+                    'dropdown'     => $dropdown,
+                    'access_error' => $accessError,
+                ]);
+                return;
+            }
         }
-
-        $token_string = Token::mint($config);
 
         $currentDashboard = current(array_filter($dashboards, function ($dashboard) use ($currentUuid) {
             return $dashboard['id'] == $currentUuid;
         }));
         $dashboardUrl = $currentDashboard['url'];
         $url          = rtrim($config['url'], '/');
+        if ($proxyEnabled) {
+            // The browser needs to reach the embed route under the SAME
+            // origin that holds the GLPI session cookie (README) — that's
+            // essentially never the configured Grafana URL above, which is
+            // the real Grafana address used for server-to-server API calls.
+            // proxy_base_url lets an admin point the iframe elsewhere (eg.
+            // their GLPI URL) without touching the API base; empty falls
+            // back to the old behaviour, for setups where nginx/Apache
+            // genuinely reverse-proxies Grafana under that same domain.
+            $proxyBaseUrl = rtrim($config['proxy_base_url'] ?? '', '/');
+            if ($proxyBaseUrl !== '') {
+                $url = $proxyBaseUrl;
+            }
+
+            // Mirrors whatever location path infra set up on their own
+            // nginx/Apache for the authenticated embed route (README) — the
+            // plugin can't discover or validate this beyond basic shape
+            // (see Config::normalizeEmbedPath()).
+            $url .= $config['proxy_embed_path'] ?? '';
+        }
 
         $scheme = parse_url($url, PHP_URL_SCHEME);
         if (!in_array($scheme, ['http', 'https'], true)) {
@@ -195,13 +244,22 @@ class Dashboard extends CommonDBTM
         // The kiosk parameter hides the Grafana header/footer so only the dashboard is shown
         $baseIframeUrl = $url . $dashboardUrl . '?kiosk' . Config::buildGrafanaUrlParams();
 
-        TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', [
+        $templateVars = [
             'dropdown'        => $dropdown,
             'keys_missing'    => false,
-            'iframe_src'      => $baseIframeUrl . '&auth_token=' . $token_string,
+            'proxy_enabled'   => $proxyEnabled,
             'base_iframe_url' => $baseIframeUrl,
-            'initial_token'   => $token_string,
-            'refresh_url'     => $CFG_GLPI['url_base'] . '/plugins/grafana/ajax/refresh_token.php',
-        ]);
+        ];
+
+        if ($proxyEnabled) {
+            $templateVars['iframe_src'] = $baseIframeUrl;
+        } else {
+            $templateVars['iframe_src']     = $baseIframeUrl . '&auth_token=' . $token_string;
+            $templateVars['initial_token']  = $token_string;
+            $templateVars['refresh_url']    = $CFG_GLPI['url_base'] . '/plugins/grafana/ajax/refresh_token.php';
+            $templateVars['token_lifetime'] = max(3, (int) ($config['token_lifetime'] ?? 3));
+        }
+
+        TemplateRenderer::getInstance()->display('@grafana/dashboard.html.twig', $templateVars);
     }
 }

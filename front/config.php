@@ -28,10 +28,21 @@
  * -------------------------------------------------------------------------
  */
 
-include('../../../inc/includes.php');
+use GlpiPlugin\Grafana\Config;
+use Config as GlpiConfig;
 
 Session::checkRight('config', READ);
 
-Html::redirect(
-    Toolbox::getItemTypeFormURL('Config') . '?forcetab=' . urlencode('GlpiPlugin\Grafana\Config$1'),
+Html::header(
+    Config::getMenuName(),
+    $_SERVER['PHP_SELF'],
+    'config',
+    // Menu entry key registered via MENU_TOADD (Html lowercases it) — 'config'
+    // would highlight core's own "General" entry instead.
+    Config::class,
+    'grafana_config',
 );
+
+Config::showForConfig(new GlpiConfig());
+
+Html::footer();

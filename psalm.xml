@@ -6,6 +6,7 @@
     findUnusedBaselineEntry="false"
     allFunctionsGlobal="true"
     allConstantsGlobal="true"
+    autoloader="../../vendor/autoload.php"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xmlns="https://getpsalm.org/schema/config"
     xsi:schemaLocation="https://getpsalm.org/schema/config vendor/vimeo/psalm/config.xsd"
@@ -26,6 +27,10 @@
         </ignoreFiles>
     </projectFiles>
 
+    <!-- autoloader (above): GLPI's own vendor/autoload.php, same as phpstan.neon's
+         bootstrapFiles. The plugin uses Guzzle and lcobucci/jwt from GLPI core
+         (GLPI 11 never loads a plugin's vendor/autoload.php), so they are not in
+         this plugin's composer.json: without it Psalm can't see them. -->
     <extraFiles>
         <directory name="../../src" />
         <directory name="../../inc" />
@@ -39,8 +44,6 @@
     </stubs>
 
     <issueHandlers>
-        <UndefinedClass errorLevel="suppress" />
-        <UndefinedDocblockClass errorLevel="suppress" />
         <!-- GLPI core classes don't use the #[\Override] attribute, so every
              method we override from CommonDBTM/CommonGLPI etc. would trigger
              this — not a real bug, just Psalm 6 being stricter than the

@@ -7,7 +7,7 @@ stages:
 variables:
   PACKAGE_VERSION: $CI_COMMIT_TAG
   ZIP_NAME: "glpi-${CI_PROJECT_NAME}-${CI_COMMIT_TAG}.zip"
-  PACKAGE_REGISTRY_URL: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/mi-plugin/${PACKAGE_VERSION}"
+  PACKAGE_REGISTRY_URL: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/${CI_PROJECT_NAME}/${PACKAGE_VERSION}"
 
 composer_audit:
   stage: lint
@@ -73,6 +73,24 @@ sonarqube-check:
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
+# Sintaxis contra PHP 8.2 (el mínimo que soporta GLPI 11), más la cabecera de licencia
+# (convención de Teclib, de glpi-project/tools). Usa la misma imagen que phpstan/psalm
+# porque ya trae PHP 8.2 + composer; no necesita copiarse dentro de GLPI.
+parallel-lint:
+  stage: lint
+  image: ghcr.io/glpi-project/githubactions-glpi-apache:php-8.2-glpi-11.0.x
+  tags:
+    - opensa
+    - docker
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - composer install --no-interaction
+    - vendor/bin/parallel-lint --exclude vendor .
+    - vendor/bin/licence-headers-check
+
 # phpstan.neon and psalm.xml assume the plugin is physically nested inside a
 # real GLPI install (../../src, ../../inc — same as GitHub's official
 # continuous-integration.yml). We replicate that here using the same public
@@ -110,6 +128,74 @@ psalm:
     - composer install --no-interaction
     - vendor/bin/psalm --no-progress
 
+# Arma la carpeta "${CI_PROJECT_NAME}/" con lo que va en el paquete del plugin, sin tests ni
+# archivos de tooling. La usan el paquete de release (package_job) y el de desarrollo
+# (package_dev) con !reference, así la lista de exclusiones está en un solo lugar.
+.prepare_plugin_folder:
+  script:
+    - export DEST_FOLDER="${CI_PROJECT_NAME}"
+    - |
+      echo "Creando el directorio de destino: ${DEST_FOLDER}/"
+    - mkdir "${DEST_FOLDER}"
+
+    - |
+      echo "Moviendo archivos al directorio de destino..."
+      for item in $(ls -A); do
+        case "$item" in
+          "${DEST_FOLDER}"| ".git"| ".git-hooks"| ".gitlab-ci.yml"| ".github"| "tests"| "tools"| "var"| ".gitignore"| ".php-cs-fixer.php"| "phpstan.neon"| "phpunit.xml"| "sonar-project.properties"| "psalm.xml"| "stubs")
+            echo "Ignorando ${item}..."
+            continue
+            ;;
+          *)
+            mv "$item" "${DEST_FOLDER}/"
+            ;;
+        esac
+      done
+
+# Paquete de desarrollo: el mismo contenido que una release, para instalar en un GLPI de
+# prueba. No es una release: no crea tag ni release, no sube nada al Package Registry y no
+# depende del lint. Queda como artefacto del job (30 días). Corre solo en cada push a
+# dev; en otras branches, a mano desde la UI. El nombre es fijo por branch para que el
+# link al último artefacto no cambie:
+#   .../-/jobs/artifacts/<branch>/raw/glpi-<proyecto>-<branch>.zip?job=package_dev
+package_dev:
+  stage: package
+  image: composer:latest
+  tags:
+    - opensa
+    - docker
+  variables:
+    ZIP_NAME: "glpi-${CI_PROJECT_NAME}-${CI_COMMIT_REF_SLUG}.zip"
+  rules:
+    - if: $CI_COMMIT_TAG || $CI_PIPELINE_SOURCE == 'merge_request_event'
+      when: never
+    - if: $CI_COMMIT_BRANCH == 'dev'
+    - if: $CI_COMMIT_BRANCH
+      when: manual
+      allow_failure: true
+  script:
+    - apk --no-cache add zip
+    - composer install --no-dev --optimize-autoloader --no-interaction
+
+    - !reference [.prepare_plugin_folder, script]
+
+    - |
+      echo "Agregando el archivo BUILD..."
+      {
+        echo "branch: ${CI_COMMIT_REF_NAME}"
+        echo "commit: ${CI_COMMIT_SHA}"
+        echo "fecha: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "pipeline: ${CI_PIPELINE_URL}"
+      } > "${DEST_FOLDER}/BUILD"
+
+    - echo "Empaquetando el directorio ${DEST_FOLDER}..."
+    - zip -r "${ZIP_NAME}" "${DEST_FOLDER}"
+  artifacts:
+    name: "${ZIP_NAME}"
+    paths:
+      - "${ZIP_NAME}"
+    expire_in: 30 days
+
 build_job:
   stage: build
   image: composer:latest
@@ -141,25 +227,8 @@ package_job:
     - echo "Instalando curl y zip..."
     - apk --no-cache add curl zip
 
-    - export DEST_FOLDER="${CI_PROJECT_NAME}"
-    - |
-      echo "Creando el directorio de destino: ${DEST_FOLDER}/"
-    - mkdir "${DEST_FOLDER}"
+    - !reference [.prepare_plugin_folder, script]
 
-    - |
-      echo "Moviendo archivos al directorio de destino..."
-      for item in $(ls -A); do
-        case "$item" in
-          "${DEST_FOLDER}"| ".git"| ".git-hooks"| ".gitlab-ci.yml"| ".github"| "tests"| ".gitignore"| ".php-cs-fixer.php"| "phpstan.neon"| "phpunit.xml"| "sonar-project.properties"| "psalm.xml"| "stubs")
-            echo "Ignorando ${item}..."
-            continue
-            ;;
-          *)
-            mv "$item" "${DEST_FOLDER}/"
-            ;;
-        esac
-      done
-    
     - echo "Empaquetando el directorio ${DEST_FOLDER}..."
     - zip -r "${ZIP_NAME}" "${DEST_FOLDER}"
 

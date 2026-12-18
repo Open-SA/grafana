@@ -1,7 +1,12 @@
 <phpunit bootstrap="tests/bootstrap.php" colors="true" testdox="true">
     <testsuites>
-        <testsuite name="Tests">
-            <directory suffix="Test.php">tests</directory>
+        <!-- Rápidos (segundos): corren en el pre-commit. -->
+        <testsuite name="Unit">
+            <directory suffix="Test.php">tests/Unit</directory>
+        </testsuite>
+        <!-- Le pegan por HTTP al GLPI levantado (minutos): corren en el pre-push. -->
+        <testsuite name="Functional">
+            <directory suffix="Test.php">tests/Functional</directory>
         </testsuite>
     </testsuites>
 </phpunit>

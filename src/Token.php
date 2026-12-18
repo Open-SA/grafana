@@ -35,9 +35,16 @@ use GLPIKey;
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa\Sha256;
+use Session;
 
 class Token
 {
+    /**
+     * The tokens' "iss" claim — what grafana.ini's expect_claims should pin
+     * (templates/setup/grafana_ini/jwt.html.twig, Diagnostics).
+     */
+    public const ISSUER = 'glpi_plugin';
+
     /**
      * Derive a stable key ID from the public key material, so it changes
      * automatically whenever the RSA key pair is rotated instead of staying
@@ -92,8 +99,18 @@ class Token
         ];
     }
 
-    public static function mint(array $config): string
+    /**
+     * @return string|false the signed JWT, or false if auth_mode is
+     *                      per_user and the current GLPI user's Grafana
+     *                      account could not be resolved/provisioned
+     */
+    public static function mint(array $config): string|false
     {
+        $subject = self::resolveSubject($config);
+        if ($subject === null) {
+            return false;
+        }
+
         $private_key = (new GLPIKey())->decrypt($config['private_key']);
         $public_key  = $config['public_key'];
 
@@ -105,14 +122,35 @@ class Token
 
         $now   = new DateTimeImmutable();
         $token = $signer_config->builder()
-            ->issuedBy('glpi_plugin')
+            ->issuedBy(self::ISSUER)
             ->permittedFor(rtrim($config['url'], '/'))
             ->identifiedBy(bin2hex(random_bytes(16)))
-            ->expiresAt($now->modify('+' . max(3, (int) $config['token_lifetime']) . ' minutes'))
-            ->relatedTo($config['username'])
+            ->expiresAt($now->modify('+' . max(3, (int) ($config['token_lifetime'] ?? 3)) . ' minutes'))
+            ->relatedTo($subject)
             ->withHeader('kid', self::keyId($public_key))
             ->getToken($signer_config->signer(), $signer_config->signingKey());
 
         return $token->toString();
+    }
+
+    /**
+     * Resolve the JWT `sub` claim: the shared configured user in legacy
+     * mode, or the current GLPI user's own mapped Grafana account in
+     * per_user mode. Never falls back silently to the shared account on
+     * provisioning failure — that would defeat the point of per_user mode
+     * without anyone noticing.
+     *
+     * @return string|null null means the caller must fail, not substitute
+     *                      the shared account
+     */
+    private static function resolveSubject(array $config): ?string
+    {
+        if (($config['auth_mode'] ?? 'legacy') !== 'per_user') {
+            return $config['username'];
+        }
+
+        $mapping = UserMapping::ensureAccount((int) Session::getLoginUserID());
+
+        return $mapping['grafana_username'] ?? null;
     }
 }

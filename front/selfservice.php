@@ -30,8 +30,6 @@
  * -------------------------------------------------------------------------
  */
 
-include('../../../inc/includes.php');
-
 use GlpiPlugin\Grafana\Dashboard;
 use Html;
 

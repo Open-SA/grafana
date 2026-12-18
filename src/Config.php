@@ -34,17 +34,29 @@ namespace GlpiPlugin\Grafana;
 
 use CommonDBTM;
 use Config as GlpiConfig;
-use CommonGLPI;
+use CronTask;
+use GLPIKey;
 use Session;
 use GlpiPlugin\Grafana\APIClient;
-use Plugin;
 use Glpi\Application\View\TemplateRenderer;
 
 class Config extends CommonDBTM
 {
+    public static $rightname = 'config';
+
     public static function getTypeName($nb = 0)
     {
         return __('Grafana', 'grafana');
+    }
+
+    public static function getMenuName()
+    {
+        return __('Grafana', 'grafana');
+    }
+
+    public static function getIcon()
+    {
+        return 'ti ti-chart-infographic';
     }
 
     /**
@@ -62,27 +74,39 @@ class Config extends CommonDBTM
         return GlpiConfig::getConfigurationValues($from);
     }
 
-    public function getTabNameForItem(CommonGLPI $item, $withtemplate = 0)
+    /**
+     * The reverse-proxy shared secret, decrypted — generated once at
+     * install/upgrade (see hook.php), stored encrypted via secured_configs
+     * like private_key. Lets the Grafana-side nginx/Apache config (README)
+     * tell GLPI-originated traffic apart from a request hitting Grafana's
+     * own URL directly, instead of trusting X-WEBAUTH-USER unconditionally.
+     */
+    public static function getProxySecret(): string
     {
-        switch ($item->getType()) {
-            case 'Config':
-                return self::createTabEntry(self::getTypeName(), 0, -1, 'ti ti-chart-infographic');
+        $secret = self::getConfig()['proxy_secret'] ?? '';
+        if ($secret === '') {
+            return '';
         }
 
-        return '';
+        return (new GLPIKey())->decrypt($secret) ?? '';
     }
 
-    public static function displayTabContentForItem(
-        CommonGLPI $item,
-        $tabnum = 1,
-        $withtemplate = 0,
-    ) {
-        switch (get_class($item)) {
-            case GlpiConfig::class:
-                return self::showForConfig($item, $withtemplate);
+    /**
+     * Normalize the proxy embed path an admin typed in — mirrors whatever
+     * nginx/apache location they set up themselves (see README), the
+     * plugin has no way to discover or validate it beyond basic shape.
+     * Leading slash, no trailing slash, empty stays empty.
+     */
+    public static function normalizeEmbedPath(string $path): string
+    {
+        $path = trim($path);
+        if ($path === '') {
+            return '';
         }
 
-        return true;
+        $path = '/' . ltrim($path, '/');
+
+        return rtrim($path, '/');
     }
 
     public static function showForConfig(GlpiConfig $config, $withtemplate = 0)
@@ -95,29 +119,26 @@ class Config extends CommonDBTM
         }
 
         $current_config = self::getConfig();
-        $is_valid       = self::isValid();
-        $api_status     = null;
-        $last_error     = null;
 
-        if ($is_valid) {
-            $apiclient  = new APIClient();
-            $api_status = $apiclient->status();
-            $error      = $apiclient->getLastError();
-            if (count($error)) {
-                $last_error = $error;
-            }
-        }
+        // Grafana itself is only queried by the Diagnostics tab, on demand
+        // (ajax/diagnostics.php) — not on every load of this page.
+        $jwks_url     = $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php';
+        $proxy_secret = self::getProxySecret();
 
         TemplateRenderer::getInstance()->display('@grafana/config.html.twig', [
-            'form_url'        => Plugin::getWebDir('grafana') . '/front/config.form.php',
+            'form_url'        => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/config.form.php',
             'current_config'  => $current_config,
-            'jwks_url'        => $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php',
-            'is_valid'        => $is_valid,
-            'api_status'      => $api_status,
-            'last_error'      => $last_error,
-            'dashboards_url'  => Plugin::getWebDir('grafana') . '/front/dashboards.php',
-            'rights_url'      => Plugin::getWebDir('grafana') . '/front/rights.php',
+            'jwks_url'        => $jwks_url,
+            'proxy_secret'    => $proxy_secret,
+            'setup'           => SetupGuide::getContext($current_config, $proxy_secret, $jwks_url),
+            'crontasks_url'   => CronTask::getSearchURL(),
+            'log_dir'         => GLPI_LOG_DIR,
+            'is_valid'        => self::isValid(),
+            'diagnostics_url' => $CFG_GLPI['root_doc'] . '/plugins/grafana/ajax/diagnostics.php',
+            'dashboards_url'  => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/dashboards.php',
+            'rights_url'      => $CFG_GLPI['root_doc'] . '/plugins/grafana/front/rights.php',
             'url_params_pool' => self::getUrlParamsPool(),
+            'auth_modes'      => self::getAuthModes(),
         ]);
 
         return true;
@@ -144,6 +165,24 @@ class Config extends CommonDBTM
     }
 
     /**
+     * Valid `auth_mode` values and their translated labels.
+     *
+     * - legacy: every GLPI user authenticates to Grafana as the single
+     *   configured Grafana user — the current/original behaviour.
+     * - per_user: each GLPI user gets its own Grafana account, with
+     *   permissions mirrored from this plugin's dashboard grants.
+     *
+     * @return array<string, string>
+     */
+    public static function getAuthModes(): array
+    {
+        return [
+            'legacy'   => __('Legacy (single shared Grafana account)', 'grafana'),
+            'per_user' => __('One Grafana account per GLPI user', 'grafana'),
+        ];
+    }
+
+    /**
      * Hook called when updating plugin configuration.
      *
      * @param array $input
@@ -162,9 +201,30 @@ class Config extends CommonDBTM
             $input['token_lifetime'] = max(3, (int) $input['token_lifetime']);
         }
 
+        if (isset($input['proxy_embed_path'])) {
+            $input['proxy_embed_path'] = self::normalizeEmbedPath($input['proxy_embed_path']);
+        }
+
+        if (isset($input['auth_mode']) && !array_key_exists($input['auth_mode'], self::getAuthModes())) {
+            unset($input['auth_mode']);
+        }
+
         if (!empty($input['url']) && !\Toolbox::isValidWebUrl($input['url'])) {
             \Session::addMessageAfterRedirect(
                 __('Invalid Grafana URL: must be a valid http or https URL.', 'grafana'),
+                false,
+                ERROR,
+            );
+            unset($input['url']);
+        }
+
+        // Same server-side allow-list core enforces on its own outbound requests
+        // (GLPI_SERVERSIDE_URL_ALLOWLIST) — isValidWebUrl() above only checks the scheme.
+        // Its GLPI 11 default only rejects an explicit port and credentials in the URL,
+        // not private or link-local hosts: blocking those is up to the admin's allow-list.
+        if (!empty($input['url']) && !\Toolbox::isUrlSafe($input['url'])) {
+            \Session::addMessageAfterRedirect(
+                __('Invalid Grafana URL: not allowed by this instance\'s server-side URL allow-list.', 'grafana'),
                 false,
                 ERROR,
             );

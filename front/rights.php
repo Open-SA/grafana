@@ -28,12 +28,11 @@
  * -------------------------------------------------------------------------
  */
 
+use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\APIClient;
+use GlpiPlugin\Grafana\PermissionSync;
 use Glpi\Application\View\TemplateRenderer;
-use Plugin;
-
-include('../../../inc/includes.php');
 
 Session::checkRight('config', UPDATE);
 
@@ -45,9 +44,19 @@ if (!empty($_POST['add_grant'])) {
     if (
         $uuid !== ''
         && in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true)
-        && $actorId > 0
+        && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
     ) {
         DashboardRight::addGrant($uuid, $actorType, $actorId);
+
+        // A deliberate single admin action, not a burst of GLPI-side
+        // membership changes — sync this one dashboard right now rather
+        // than waiting for the cron-drained queue (that one's for
+        // Profile_User/Group_User changes, see pieces 6/7). No-ops outside
+        // auth_mode = per_user.
+        if (!PermissionSync::syncDashboard($uuid)) {
+            $message = __('Saved in GLPI, but pushing it to Grafana failed — check the API connection.', 'grafana');
+            Session::addMessageAfterRedirect($message, false, WARNING);
+        }
     }
     Html::back();
 }
@@ -55,7 +64,16 @@ if (!empty($_POST['add_grant'])) {
 if (!empty($_POST['delete_grant'])) {
     $grantId = (int) ($_POST['grant_id'] ?? 0);
     if ($grantId > 0) {
+        $uuid = DashboardRight::getDashboardUuidForGrant($grantId);
         DashboardRight::removeGrant($grantId);
+
+        if ($uuid !== null && !PermissionSync::syncDashboard($uuid)) {
+            Session::addMessageAfterRedirect(
+                __('Removed in GLPI, but updating Grafana failed — check the API connection.', 'grafana'),
+                false,
+                WARNING,
+            );
+        }
     }
     Html::back();
 }
@@ -64,7 +82,10 @@ if (!empty($_POST['add_default_tab'])) {
     $actorType = $_POST['actor_type'] ?? '';
     $actorId   = (int) ($_POST['actor_id'] ?? 0);
 
-    if (in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true) && $actorId > 0) {
+    if (
+        in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true)
+        && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
+    ) {
         DashboardRight::addDefaultTabActor($actorType, $actorId);
     }
     Html::back();
@@ -85,7 +106,7 @@ if (!empty($_POST['add_default_dashboard'])) {
 
     if (
         in_array($actorType, ['Profile', 'User', 'Group', 'Entity'], true)
-        && $actorId > 0
+        && ($actorId > 0 || ($actorType === 'Entity' && $actorId === 0))
         && $uuid !== ''
     ) {
         DashboardRight::addDefaultDashboardActor($actorType, $actorId, $uuid);
@@ -105,7 +126,7 @@ Html::header(
     __('Grafana dashboard permissions', 'grafana'),
     $_SERVER['PHP_SELF'],
     'config',
-    'config',
+    Config::class,
     'grafana_rights',
 );
 
@@ -127,7 +148,7 @@ if ($dashboards === false) {
     }
 }
 
-$configUrl = Toolbox::getItemTypeFormURL('Config') . '?forcetab=' . urlencode('GlpiPlugin\Grafana\Config$1');
+$configUrl = Config::getSearchURL();
 
 $dashboardTitlesByUuid = array_column($dashboardData, 'title', 'uuid');
 
@@ -145,8 +166,8 @@ TemplateRenderer::getInstance()->display('@grafana/rights.html.twig', [
     'actor_types'              => DashboardRight::getActorTypes(),
     'default_tab_actors'       => DashboardRight::getDefaultTabActors(),
     'default_dashboard_actors' => $defaultDashboardActors,
-    'form_url'                 => Plugin::getWebDir('grafana') . '/front/rights.php',
-    'ajax_url'                 => Plugin::getWebDir('grafana') . '/ajax/rights.php',
+    'form_url'                 => Html::getPrefixedUrl('/plugins/grafana/front/rights.php'),
+    'ajax_url'                 => Html::getPrefixedUrl('/plugins/grafana/ajax/rights.php'),
     'config_url'               => $configUrl,
 ]);
 

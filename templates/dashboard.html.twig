@@ -37,12 +37,27 @@
  #   dropdown        string  Raw HTML of the dashboard selector dropdown
  #   api_error       array   Error from APIClient::getLastError() — when set,
  #                           shows the error and skips the iframe block
+ #   access_error    string  User-facing message for a non-API-failure reason
+ #                           the dashboard can't be shown (eg. per_user mode
+ #                           couldn't resolve this user's Grafana account) —
+ #                           deliberately plain/non-technical, no internal
+ #                           details, since this can reach end users with no
+ #                           GLPI admin rights at all
  #   keys_missing    bool    True when RSA keys are absent — shows a warning
  #                           and skips the iframe block
- #   iframe_src      string  Initial full iframe URL (base URL + ?kiosk + &auth_token=…)
+ #   proxy_enabled   bool    When true, the reverse-proxy route asserts identity
+ #                           itself via the session cookie on every request — no
+ #                           token anywhere, no JS refresh block rendered at all,
+ #                           and initial_token/refresh_url/token_lifetime below
+ #                           are not passed
+ #   iframe_src      string  Initial full iframe URL — base URL + ?kiosk, plus
+ #                           &auth_token=… unless proxy_enabled
  #   base_iframe_url string  Base URL without auth_token (used by the JS refresh logic)
- #   initial_token   string  The JWT used to seed scheduleRefresh()
- #   refresh_url     string  Absolute URL of ajax/refresh_token.php
+ #   initial_token   string  The JWT used to seed scheduleRefresh() (absent if proxy_enabled)
+ #   refresh_url     string  Absolute URL of ajax/refresh_token.php (absent if proxy_enabled)
+ #   token_lifetime  int     Configured token lifetime, in minutes — used as the
+ #                           fallback refresh delay when a token's exp claim can't
+ #                           be parsed (absent if proxy_enabled)
  # -------------------------------------------------------------------------
  #}
 
@@ -66,6 +81,11 @@
             {% endif %}
         </div>
     </div>
+{% elseif access_error is defined and access_error %}
+    <div class="alert alert-info d-flex gap-2 align-items-start">
+        <i class="ti ti-lock fs-4 flex-shrink-0 mt-1"></i>
+        <p class="mb-0">{{ access_error }}</p>
+    </div>
 {% elseif keys_missing %}
     <div class="alert alert-warning">
         {{ __('Grafana plugin: RSA keys not found. Please reinstall the plugin.', 'grafana') }}
@@ -73,9 +93,11 @@
 {% else %}
     <iframe src="{{ iframe_src }}" id="grafana_iframe" allowtransparency referrerpolicy="no-referrer"></iframe>
 
+    {% if not proxy_enabled %}
     <script>
     (function () {
         var baseIframeUrl = '{{ base_iframe_url|e('js') }}';
+        var tokenLifetimeMs = {{ token_lifetime }} * 60 * 1000;
         var currentTokenExpiry = 0;
         var pendingRefresh = false;
         var refreshTimeout = null;
@@ -85,7 +107,7 @@
                 var payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
                 return payload.exp * 1000;
             } catch (e) {
-                return Date.now() + 55 * 60 * 1000;
+                return Date.now() + tokenLifetimeMs;
             }
         }
 
@@ -141,4 +163,5 @@
         scheduleRefresh('{{ initial_token|e('js') }}');
     }());
     </script>
+    {% endif %}
 {% endif %}
