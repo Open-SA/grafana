@@ -31,7 +31,6 @@
 use GlpiPlugin\Grafana\DashboardRight;
 use GlpiPlugin\Grafana\APIClient;
 use Glpi\Application\View\TemplateRenderer;
-use Plugin;
 
 include('../../../inc/includes.php');
 

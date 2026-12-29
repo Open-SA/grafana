@@ -9,7 +9,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grafana\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-06 00:00-0300\n"
+"POT-Creation-Date: 2026-12-29 15:55-0300\n"
 "PO-Revision-Date: 2026-08-06 00:00-0300\n"
 "Last-Translator: franco <fvalfre@opensa.com.ar>\n"
 "Language-Team: Spanish (Argentina)\n"
@@ -17,120 +17,283 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;\n"
+"Plural-Forms: nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? "
+"1 : 2;\n"
 
-#: front/config.form.php:73 src/Config.php:181
-msgid "Invalid Grafana URL: must be a valid http or https URL."
-msgstr "URL de Grafana inválida: debe ser una URL http o https válida."
+#: templates/config.html.twig
+msgid "Grafana plugin configuration"
+msgstr "Configuración del plugin de Grafana"
 
-#: src/Dashboard.php
-msgid "Invalid Grafana URL configured: must use http or https."
-msgstr "URL de Grafana inválida: debe usar http o https."
+#: templates/config.html.twig
+msgid "Manage dashboard permissions"
+msgstr "Gestionar permisos de tableros"
 
-#: front/config.form.php:95
-msgid "Unknown error"
-msgstr "Error desconocido"
+#: templates/config.html.twig
+msgid "Security model — important"
+msgstr "Modelo de seguridad — importante"
 
-#: front/config.form.php:97
-#, php-format
-msgid "Configuration saved, but Grafana theme sync failed: %s"
-msgstr "Configuración guardada, pero falló la sincronización del tema de Grafana: %s"
+#: templates/config.html.twig
+msgid ""
+"The per-dashboard permission grants configured in this plugin control which "
+"dashboards are displayed inside GLPI. They are a display filter only: the "
+"actual security boundary in Grafana is the permission set of the dedicated "
+"Grafana user configured below. Any GLPI user who can view at least one "
+"dashboard will authenticate to Grafana as that shared user and could reach "
+"any dashboard, folder, or data source that user has access to. Ensure the "
+"configured Grafana user has access only to the dashboards intended for GLPI "
+"users."
+msgstr ""
+"Los permisos por tablero configurados en este plugin controlan qué tableros "
+"se muestran dentro de GLPI. Son únicamente un filtro de visualización: el "
+"límite de seguridad real en Grafana es el conjunto de permisos del usuario "
+"dedicado de Grafana configurado a continuación. Cualquier usuario de GLPI "
+"que pueda ver al menos un tablero se autenticará en Grafana como ese usuario "
+"dedicado compartido y podría acceder a cualquier tablero, carpeta o fuente "
+"de datos a los que ese usuario tenga acceso. Asegurarse de que el usuario "
+"dedicado de Grafana configurado tenga acceso solo a los tableros destinados "
+"a los usuarios de GLPI."
 
-#: front/config.form.php:103
-msgid "Configuration saved successfully"
-msgstr "Configuración guardada correctamente"
+#: templates/config.html.twig
+msgid "Grafana URL"
+msgstr "URL de Grafana"
 
-#: front/config.form.php:108
-msgid "Theres been some kind of error"
-msgstr "Ocurrió un error"
+#: templates/config.html.twig
+msgid "Dedicated Grafana user"
+msgstr "Usuario dedicado de Grafana"
 
-#: front/config.form.php
-msgid "Could not generate a new RSA key pair."
-msgstr "No se pudo generar un nuevo par de claves RSA."
+#: templates/config.html.twig
+msgid "Dedicated Grafana user password"
+msgstr "Contraseña del usuario dedicado de Grafana"
 
-#: front/config.form.php
-msgid "Grafana signing keys rotated successfully."
-msgstr "Las claves de firma de Grafana se rotaron correctamente."
+#: templates/config.html.twig
+msgid "Saved: leave empty to keep it"
+msgstr "Guardada: dejar vacío para mantenerla"
+
+#: templates/config.html.twig
+msgid "Show/hide password"
+msgstr "Mostrar/ocultar contraseña"
+
+#: templates/config.html.twig
+msgid "JWKS url"
+msgstr "URL JWKS"
+
+#: templates/config.html.twig
+msgid "Copy"
+msgstr "Copiar"
+
+#: templates/config.html.twig
+msgid "Grafana light mode theme"
+msgstr "Tema claro de Grafana"
+
+#: templates/config.html.twig
+msgid "JWT token lifetime (minutes)"
+msgstr "Duración del token JWT (minutos)"
+
+#: templates/config.html.twig
+msgid ""
+"Minimum 3 minutes (the default). Shorter values reduce the exposure window "
+"if a token is leaked, but increase refresh frequency — raise it if that "
+"frequent iframe refresh becomes noticeable."
+msgstr ""
+"Mínimo 3 minutos (el valor por defecto). Valores más cortos reducen la "
+"ventana de exposición si se filtra un token, pero aumentan la frecuencia de "
+"refresco — subirlo si ese refresco frecuente del iframe se vuelve notorio."
+
+#: templates/config.html.twig
+msgid "Copied!"
+msgstr "¡Copiado!"
+
+#: templates/config.html.twig
+msgid "GLPI context variables for Grafana"
+msgstr "Variables de contexto de GLPI para Grafana"
+
+#: templates/config.html.twig
+msgid ""
+"Selected fields are appended to the Grafana iframe URL as dashboard "
+"variables (var-&lt;key&gt;=&lt;value&gt;). Configure matching variables in "
+"each Grafana dashboard."
+msgstr ""
+"Los campos seleccionados se agregan a la URL del iframe de Grafana como "
+"variables de tablero (var-&lt;key&gt;=&lt;value&gt;). Configurar las "
+"variables correspondientes en cada tablero de Grafana."
+
+#: templates/config.html.twig
+msgid "API status"
+msgstr "Estado de API"
+
+#: templates/config.html.twig
+msgid "Last Error"
+msgstr "Último error"
+
+#: templates/config.html.twig
+msgid "Action(s)"
+msgstr "Acción(es)"
+
+#: templates/config.html.twig
+msgid "Show reports and dashboards specifications"
+msgstr "Ver especificaciones de reportes y tableros"
+
+#: templates/config.html.twig
+msgid "Rotating invalidates all unused tokens immediately. Continue?"
+msgstr ""
+"Rotar invalida inmediatamente todos los tokens no utilizados. ¿Continuar?"
 
 #: templates/config.html.twig
 msgid "Rotate signing keys now"
 msgstr "Rotar las claves de firma ahora"
 
-#: templates/config.html.twig
-msgid "Rotating invalidates all unused tokens immediately. Continue?"
-msgstr "Rotar invalida inmediatamente todos los tokens no utilizados. ¿Continuar?"
+#: templates/dashboards.html.twig
+msgid "Reports and dashboards specifications"
+msgstr "Especificaciones de reportes y tableros"
 
-#: front/dashboards.php:38
-msgid "Grafana collections"
-msgstr "Colecciones de Grafana"
+#: templates/dashboards.html.twig templates/dashboard_json.html.twig
+#: templates/dashboard.html.twig
+msgid "Grafana API error"
+msgstr "Error de API de Grafana"
 
-#: front/rights.php:82
+#: templates/dashboards.html.twig templates/rights.html.twig
+#: templates/dashboard_json.html.twig templates/dashboard.html.twig
+msgid "Response preview"
+msgstr "Vista previa de respuesta"
+
+#: templates/dashboards.html.twig
+msgid "Unable to access dashboards data. Please check plugin configuration."
+msgstr ""
+"No fue posible acceder a los datos de los tableros. Revisar la configuración "
+"del plugin."
+
+#: templates/rights.html.twig
+msgid "Dashboard permissions"
+msgstr "Permisos de tablero"
+
+#: templates/rights.html.twig
+msgid "Back to configuration"
+msgstr "Volver a la configuración"
+
+#: templates/rights.html.twig
+msgid ""
+"A dashboard is visible only to users that match at least one grant below. A "
+"dashboard with no grants is hidden from everyone."
+msgstr ""
+"Un tablero solo es visible para los usuarios que coincidan con al menos un "
+"permiso de los listados. Un tablero sin permisos está oculto para todos."
+
+#: templates/rights.html.twig
+msgid "Grafana API error — dashboard list could not be loaded"
+msgstr "Error de API de Grafana — no se pudo cargar la lista de tableros"
+
+#: templates/rights.html.twig
+msgid "Default central tab"
+msgstr "Pestaña central predeterminada"
+
+#: templates/rights.html.twig
+msgid ""
+"Users that match any actor below will see the Grafana tab as their default "
+"home page tab on login."
+msgstr ""
+"Los usuarios que coincidan con alguno de los actores a continuación verán la "
+"pestaña de Grafana como pestaña de inicio predeterminada al iniciar sesión."
+
+#: templates/rights.html.twig
+msgid "Type"
+msgstr "Tipo"
+
+#: templates/rights.html.twig
+msgid "Name"
+msgstr "Nombre"
+
+#: templates/rights.html.twig
+msgid "Remove"
+msgstr "Quitar"
+
+#: templates/rights.html.twig
+msgid ""
+"No actors configured — Grafana tab will not be set as default for any user."
+msgstr ""
+"Sin actores configurados — la pestaña de Grafana no será predeterminada para "
+"ningún usuario."
+
+#: templates/rights.html.twig
+msgid "Select..."
+msgstr "Seleccionar..."
+
+#: templates/rights.html.twig
+msgid "Add"
+msgstr "Agregar"
+
+#: templates/rights.html.twig
+msgid "Default dashboard"
+msgstr "Tablero predeterminado"
+
+#: templates/rights.html.twig
+msgid ""
+"Users that match an actor below will see the selected dashboard preselected "
+"when they open the Grafana tab, instead of the first one in the list."
+msgstr ""
+"Los usuarios que coincidan con un actor a continuación verán el tablero "
+"seleccionado ya elegido al abrir la pestaña de Grafana, en vez del primero "
+"de la lista."
+
+#: templates/rights.html.twig
+msgid "Dashboard"
+msgstr "Tablero"
+
+#: templates/rights.html.twig
+msgid "No actors configured — no default dashboard is set for any user."
+msgstr ""
+"Sin actores configurados — no hay tablero predeterminado para ningún usuario."
+
+#: templates/rights.html.twig
+msgid "No dashboards found. Check plugin configuration."
+msgstr "No se encontraron tableros. Revisar la configuración del plugin."
+
+#: templates/rights.html.twig
+msgid "No grants — this dashboard is hidden from all users."
+msgstr "Sin permisos — este tablero está oculto para todos los usuarios."
+
+#: templates/dashboard_json.html.twig
+msgid "Key"
+msgstr "Clave"
+
+#: templates/dashboard_json.html.twig
+msgid "Value"
+msgstr "Valor"
+
+#: templates/dashboard.html.twig
+msgid "Grafana plugin: RSA keys not found. Please reinstall the plugin."
+msgstr ""
+"Plugin de Grafana: no se encontraron las claves RSA. Por favor reinstalar el "
+"plugin."
+
+#: front/rights.php:108
 msgid "Grafana dashboard permissions"
 msgstr "Permisos de tableros de Grafana"
 
-#: front/selfservice.php:42 src/Config.php:51
-msgid "Grafana"
-msgstr "Grafana"
+#: front/dashboards.php:43
+msgid "Grafana collections"
+msgstr "Colecciones de Grafana"
 
-#: src/APIClient.php:69
-msgid "API: login"
-msgstr "API: inicio de sesión"
+#: front/config.form.php:62
+msgid "Could not generate a new RSA key pair."
+msgstr "No se pudo generar un nuevo par de claves RSA."
 
-#: src/APIClient.php:205
-msgid ""
-"Query to grafana failed because operation timed out. Maybe you should "
-"increase the timeout value in plugin configuration"
+#: front/config.form.php:75
+msgid "Grafana signing keys rotated successfully."
+msgstr "Las claves de firma de Grafana se rotaron correctamente."
+
+#: front/config.form.php:97 src/Config.php:171
+msgid "Invalid Grafana URL: must be a valid http or https URL."
+msgstr "URL de Grafana inválida: debe ser una URL http o https válida."
+
+#: front/config.form.php:117
+msgid "Unknown error"
+msgstr "Error desconocido"
+
+#: front/config.form.php:119
+#, php-format
+msgid "Configuration saved, but Grafana theme sync failed: %s"
 msgstr ""
-"La consulta a grafana falló porque se agotó el tiempo de espera. Puede "
-"aumentar el valor de timeout en la configuración del plugin"
-
-#: src/Config.php:185
-msgid "User ID"
-msgstr "ID de usuario"
-
-#: src/Config.php:186
-msgid "Username (login)"
-msgstr "Nombre de usuario (login)"
-
-#: src/Config.php:187
-msgid "First name"
-msgstr "Nombre"
-
-#: src/Config.php:188
-msgid "Last name"
-msgstr "Apellido"
-
-#: src/Config.php:189
-msgid "Active entity ID"
-msgstr "ID de entidad activa"
-
-#: src/Config.php:190
-msgid "Active entity name"
-msgstr "Nombre de entidad activa"
-
-#: src/Config.php:191
-msgid "All active entity IDs (comma-separated)"
-msgstr "IDs de entidades activas (separados por coma)"
-
-#: src/Config.php:192
-msgid "Active profile ID"
-msgstr "ID de perfil activo"
-
-#: src/Config.php:193
-msgid "Active profile name"
-msgstr "Nombre de perfil activo"
-
-#: src/Config.php:194
-msgid "Groups (comma-separated IDs)"
-msgstr "Grupos (IDs separados por coma)"
-
-#: src/Config.php:195
-msgid "Language"
-msgstr "Idioma"
-
-#: src/Dashboard.php:63
-msgid "Grafana dashboard"
-msgstr "Tablero de Grafana"
+"Configuración guardada, pero falló la sincronización del tema de Grafana: %s"
 
 #: src/DashboardRight.php:41
 msgid "Grafana dashboard rights"
@@ -152,229 +315,70 @@ msgstr "Grupo"
 msgid "Entity"
 msgstr "Entidad"
 
-#: templates/config.html.twig:20
-msgid "Grafana plugin configuration"
-msgstr "Configuración del plugin de Grafana"
+#: src/Config.php:51
+msgid "Grafana"
+msgstr "Grafana"
 
-#: templates/config.html.twig:23
-msgid "Manage dashboard permissions"
-msgstr "Gestionar permisos de tableros"
+#: src/Config.php:190
+msgid "User ID"
+msgstr "ID de usuario"
 
-#: templates/config.html.twig:33
-msgid "Security model — important"
-msgstr "Modelo de seguridad — importante"
+#: src/Config.php:191
+msgid "Username (login)"
+msgstr "Nombre de usuario (login)"
 
-#: templates/config.html.twig:38
-msgid ""
-"The per-dashboard permission grants configured in this plugin control which "
-"dashboards are displayed inside GLPI. They are a display filter only: the "
-"actual security boundary in Grafana is the permission set of the dedicated "
-"Grafana user configured below. Any GLPI user who can view at least one "
-"dashboard will authenticate to Grafana as that shared user and could reach "
-"any dashboard, folder, or data source that user has access to. Ensure the "
-"configured Grafana user has access only to the dashboards intended for GLPI "
-"users."
-msgstr ""
-"Los permisos por tablero configurados en este plugin controlan qué tableros "
-"se muestran dentro de GLPI. Son únicamente un filtro de visualización: el "
-"límite de seguridad real en Grafana es el conjunto de permisos del usuario "
-"dedicado de Grafana configurado a continuación. Cualquier usuario de GLPI "
-"que pueda ver al menos un tablero se autenticará en Grafana como ese usuario "
-"dedicado compartido y podría acceder a cualquier tablero, carpeta o fuente "
-"de datos a los que ese usuario tenga acceso. Asegurarse de que el usuario "
-"dedicado de Grafana configurado tenga acceso solo a los tableros destinados "
-"a los usuarios de GLPI."
-
-#: templates/config.html.twig:35
-msgid "Grafana URL"
-msgstr "URL de Grafana"
-
-#: templates/config.html.twig:94
-msgid "Dedicated Grafana user"
-msgstr "Usuario dedicado de Grafana"
-
-#: templates/config.html.twig:106
-msgid "Dedicated Grafana user password"
-msgstr "Contraseña del usuario dedicado de Grafana"
-
-#: templates/config.html.twig:68
-msgid "Show/hide password"
-msgstr "Mostrar/ocultar contraseña"
-
-#: templates/config.html.twig:77
-msgid "JWKS url"
-msgstr "URL JWKS"
-
-#: templates/config.html.twig:84
-msgid "Copy"
-msgstr "Copiar"
-
-#: templates/config.html.twig:105
-msgid "Copied!"
-msgstr "¡Copiado!"
-
-#: templates/config.html.twig:98
-msgid "Grafana light mode theme"
-msgstr "Tema claro de Grafana"
-
-#: templates/config.html.twig:152
-msgid "JWT token lifetime (minutes)"
-msgstr "Duración del token JWT (minutos)"
-
-#: templates/config.html.twig:160
-msgid ""
-"Minimum 3 minutes. Shorter values reduce the exposure window if a token is "
-"leaked, but increase refresh frequency."
-msgstr ""
-"Mínimo 3 minutos. Valores más cortos reducen la ventana de exposición si un "
-"token es interceptado, pero aumentan la frecuencia de renovación."
-
-#: templates/config.html.twig:119
-msgid "GLPI context variables for Grafana"
-msgstr "Variables de contexto de GLPI para Grafana"
-
-#: templates/config.html.twig:128
-msgid ""
-"Selected fields are appended to the Grafana iframe URL as dashboard "
-"variables (var-&lt;key&gt;=&lt;value&gt;). Configure matching variables in "
-"each Grafana dashboard."
-msgstr ""
-"Los campos seleccionados se agregan a la URL del iframe de Grafana como "
-"variables de tablero (var-&lt;key&gt;=&lt;value&gt;). Configurar las "
-"variables correspondientes en cada tablero de Grafana."
-
-#: templates/config.html.twig:158
-msgid "API status"
-msgstr "Estado de API"
-
-#: templates/config.html.twig:169
-msgid "Last Error"
-msgstr "Último error"
-
-#: templates/config.html.twig:182
-msgid "Action(s)"
-msgstr "Acción(es)"
-
-#: templates/config.html.twig:186
-msgid "Show reports and dashboards specifications"
-msgstr "Ver especificaciones de reportes y tableros"
-
-#: templates/dashboard.html.twig:27 templates/dashboard_json.html.twig:27
-#: templates/dashboards.html.twig:25
-msgid "Grafana API error"
-msgstr "Error de API de Grafana"
-
-#: templates/dashboard.html.twig:34 templates/dashboard_json.html.twig:34
-#: templates/dashboards.html.twig:32 templates/rights.html.twig:44
-msgid "Response preview"
-msgstr "Vista previa de respuesta"
-
-#: templates/dashboard.html.twig:43
-msgid "Grafana plugin: RSA keys not found. Please reinstall the plugin."
-msgstr "Plugin de Grafana: no se encontraron las claves RSA. Por favor reinstalar el plugin."
-
-#: templates/dashboard_json.html.twig:50
-msgid "Key"
-msgstr "Clave"
-
-#: templates/dashboard_json.html.twig:51
-msgid "Value"
-msgstr "Valor"
-
-#: templates/dashboards.html.twig:18
-msgid "Reports and dashboards specifications"
-msgstr "Especificaciones de reportes y tableros"
-
-#: templates/dashboards.html.twig:49
-msgid "Unable to access dashboards data. Please check plugin configuration."
-msgstr "No fue posible acceder a los datos de los tableros. Revisar la configuración del plugin."
-
-#: templates/rights.html.twig:22
-msgid "Dashboard permissions"
-msgstr "Permisos de tablero"
-
-#: templates/rights.html.twig:25
-msgid "Back to configuration"
-msgstr "Volver a la configuración"
-
-#: templates/rights.html.twig:30
-msgid ""
-"A dashboard is visible only to users that match at least one grant below. A "
-"dashboard with no grants is hidden from everyone."
-msgstr ""
-"Un tablero solo es visible para los usuarios que coincidan con al menos un "
-"permiso de los listados. Un tablero sin permisos está oculto para todos."
-
-#: templates/rights.html.twig:37
-msgid "Grafana API error — dashboard list could not be loaded"
-msgstr "Error de API de Grafana — no se pudo cargar la lista de tableros"
-
-#: templates/rights.html.twig:57
-msgid "Default central tab"
-msgstr "Pestaña central predeterminada"
-
-#: templates/rights.html.twig:62
-msgid ""
-"Users that match any actor below will see the Grafana tab as their default "
-"home page tab on login."
-msgstr ""
-"Los usuarios que coincidan con alguno de los actores a continuación verán "
-"la pestaña de Grafana como pestaña de inicio predeterminada al iniciar sesión."
-
-#: templates/rights.html.twig
-msgid "Default dashboard"
-msgstr "Tablero predeterminado"
-
-#: templates/rights.html.twig
-msgid ""
-"Users that match an actor below will see the selected dashboard "
-"preselected when they open the Grafana tab, instead of the first one in "
-"the list."
-msgstr ""
-"Los usuarios que coincidan con un actor a continuación verán el tablero "
-"seleccionado ya elegido al abrir la pestaña de Grafana, en vez del primero "
-"de la lista."
-
-#: templates/rights.html.twig
-msgid "Dashboard"
-msgstr "Tablero"
-
-#: templates/rights.html.twig
-msgid "No actors configured — no default dashboard is set for any user."
-msgstr "Sin actores configurados — no hay tablero predeterminado para ningún usuario."
-
-#: templates/rights.html.twig:70 templates/rights.html.twig:108
-#: templates/rights.html.twig:162 templates/rights.html.twig:201
-msgid "Type"
-msgstr "Tipo"
-
-#: templates/rights.html.twig:71 templates/rights.html.twig:163
-msgid "Name"
+#: src/Config.php:192
+msgid "First name"
 msgstr "Nombre"
 
-#: templates/rights.html.twig:98
+#: src/Config.php:193
+msgid "Last name"
+msgstr "Apellido"
+
+#: src/Config.php:194
+msgid "Active entity ID"
+msgstr "ID de entidad activa"
+
+#: src/Config.php:195
+msgid "Active entity name"
+msgstr "Nombre de entidad activa"
+
+#: src/Config.php:196
+msgid "All active entity IDs (comma-separated)"
+msgstr "IDs de entidades activas (separados por coma)"
+
+#: src/Config.php:197
+msgid "Active profile ID"
+msgstr "ID de perfil activo"
+
+#: src/Config.php:198
+msgid "Active profile name"
+msgstr "Nombre de perfil activo"
+
+#: src/Config.php:199
+msgid "Groups (comma-separated IDs)"
+msgstr "Grupos (IDs separados por coma)"
+
+#: src/Config.php:200
+msgid "Language"
+msgstr "Idioma"
+
+#: src/APIClient.php:70
+msgid "API: login"
+msgstr "API: inicio de sesión"
+
+#: src/APIClient.php:224
 msgid ""
-"No actors configured — Grafana tab will not be set as default for any user."
-msgstr "Sin actores configurados — la pestaña de Grafana no será predeterminada para ningún usuario."
+"Query to grafana failed because operation timed out. Maybe you should "
+"increase the timeout value in plugin configuration"
+msgstr ""
+"La consulta a grafana falló porque se agotó el tiempo de espera. Puede "
+"aumentar el valor de timeout en la configuración del plugin"
 
-#: templates/rights.html.twig:114 templates/rights.html.twig:207
-msgid "Select..."
-msgstr "Seleccionar..."
+#: src/Dashboard.php:58
+msgid "Grafana dashboard"
+msgstr "Tablero de Grafana"
 
-#: templates/rights.html.twig:128 templates/rights.html.twig:221
-msgid "Add"
-msgstr "Agregar"
-
-#: templates/rights.html.twig:139
-msgid "No dashboards found. Check plugin configuration."
-msgstr "No se encontraron tableros. Revisar la configuración del plugin."
-
-#: templates/rights.html.twig:190
-msgid "No grants — this dashboard is hidden from all users."
-msgstr "Sin permisos — este tablero está oculto para todos los usuarios."
-
-#~ msgid "Listing:"
-#~ msgstr "Listado:"
-
-#~ msgid "No auto-generated GLPI database found"
-#~ msgstr "No se encontró una base de datos GLPI autogenerada"
+#: src/Dashboard.php:200
+msgid "Invalid Grafana URL configured: must use http or https."
+msgstr "URL de Grafana inválida: debe usar http o https."

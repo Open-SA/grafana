@@ -299,7 +299,7 @@ class DashboardRight extends CommonDBTM
         /** @var \DBmysql $DB */
         global $DB;
 
-        return $DB->insert(self::getDefaultTabTable(), [
+        return (bool) $DB->insert(self::getDefaultTabTable(), [
             'actor_type' => $actorType,
             'actor_id'   => $actorId,
         ]);
@@ -313,7 +313,7 @@ class DashboardRight extends CommonDBTM
         /** @var \DBmysql $DB */
         global $DB;
 
-        return $DB->delete(self::getDefaultTabTable(), ['id' => $id]);
+        return (bool) $DB->delete(self::getDefaultTabTable(), ['id' => $id]);
     }
 
     // ── Default dashboard actors ─────────────────────────────────────────
@@ -468,7 +468,7 @@ class DashboardRight extends CommonDBTM
         /** @var \DBmysql $DB */
         global $DB;
 
-        return $DB->delete(self::getDefaultDashboardTable(), ['id' => $id]);
+        return (bool) $DB->delete(self::getDefaultDashboardTable(), ['id' => $id]);
     }
 
     // ── Internal helpers ─────────────────────────────────────────────────
@@ -487,7 +487,7 @@ class DashboardRight extends CommonDBTM
 
         // A grant on a parent entity (or the root entity, id 0) must reach its
         // children too, not just an exact match on the active entity.
-        $entityIds             = getAncestorsOf('glpi_entities', $entityId);
+        $entityIds            = getAncestorsOf('glpi_entities', (string) $entityId);
         $entityIds[$entityId] = $entityId;
 
         $conditions = [

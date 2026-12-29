@@ -2,41 +2,35 @@
 
 /**
  * -------------------------------------------------------------------------
- * Derived from Metabase plugin for GLPI
+ * Grafana plugin for GLPI
  * -------------------------------------------------------------------------
  *
  * LICENSE
  *
- * This file is based on Metabase.
+ * This file is part of Grafana.
  *
- * Metabase is free software; you can redistribute it and/or modify
+ * Grafana is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 2 of the License, or
  * (at your option) any later version.
  *
- * Metabase is distributed in the hope that it will be useful,
+ * Grafana is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Metabase. If not, see <http://www.gnu.org/licenses/>.
+ * along with Grafana. If not, see <http://www.gnu.org/licenses/>.
  * -------------------------------------------------------------------------
+ * @copyright Copyright (C) 2025 by Grafana plugin team.
  * @copyright Copyright (C) 2018-2023 by Metabase plugin team.
  * @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ * @link      https://github.com/Open-Sa/grafana
  * @link      https://github.com/pluginsGLPI/metabase
  * -------------------------------------------------------------------------
- * Modified by Grafana plugin team
- * @copyright Copyright (C) 2025 by Grafana plugin team.
- * @link      https://github.com/Open-Sa/grafana
- * -------------------------------------------------------------------------
- * Changes:
- * - Added API call to update dark/light mode in Grafana
  */
 
 use GlpiPlugin\Grafana\Config as GrafanaConfig;
-use Session;
-use Config;
 use GlpiPlugin\Grafana\APIClient;
 use GlpiPlugin\Grafana\Token;
 
@@ -80,7 +74,7 @@ if (isset($_REQUEST["empty_button"])) {
 } elseif (!empty($_POST["update"])) {
     $input = [
         'lightmode'      => (int) ($_POST['lightmode'] ?? 0),
-        'token_lifetime' => max(3, (int) ($_POST['token_lifetime'] ?? 10)),
+        'token_lifetime' => max(3, (int) ($_POST['token_lifetime'] ?? 3)),
     ];
     foreach (['url', 'username'] as $field) {
         if (isset($_POST[$field])) {
@@ -89,7 +83,7 @@ if (isset($_REQUEST["empty_button"])) {
     }
     if (!empty($_POST['password'])) {
         // Secured fields are stripped of automatic sanitization and arrive unsanitized in $_UPOST on GLPI 10.
-        $input['password'] = $_UPOST['password'];
+        $input['password'] = $GLOBALS['_UPOST']['password'];
     }
 
     if (!empty($input['url']) && !Toolbox::isValidWebUrl($input['url'])) {
@@ -122,10 +116,10 @@ if (isset($_REQUEST["empty_button"])) {
         );
     }
 
-    Html::displayMessageAfterRedirect(__('Configuration saved successfully'), true);
+    Session::addMessageAfterRedirect(__('Configuration saved successfully'), true);
     Html::redirect(Toolbox::getItemTypeFormURL('Config'));
 } else {
     $url = Toolbox::getItemTypeFormURL('Config') . "?forcetab=" . urlencode(GrafanaConfig::class . '$1');
-    Html::displayMessageAfterRedirect(__('Theres been some kind of error'), false, ERROR);
+    Session::addMessageAfterRedirect(__('Theres been some kind of error'), false, ERROR);
     Html::redirect($url);
 }
