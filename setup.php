@@ -40,7 +40,7 @@ use Glpi\Plugin\Hooks;
 
 require_once __DIR__ . '/src/Config.php';
 
-define('PLUGIN_GRAFANA_VERSION', '1.1.4');
+define('PLUGIN_GRAFANA_VERSION', '1.1.5');
 
 // Minimal GLPI version, inclusive
 define('PLUGIN_GRAFANA_MIN_GLPI', '11.0.0');

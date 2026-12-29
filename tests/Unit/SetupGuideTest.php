@@ -163,6 +163,7 @@ final class SetupGuideTest extends TestCase
 
         $upstream = self::render('nginx/snippet_upstream', self::context());
         $this->assertStringContainsString('proxy_pass <grafana-upstream>;', $upstream);
+        $this->assertStringContainsString('proxy_ssl_server_name on;', $upstream);
 
         $map = self::render('nginx/http_map', self::context());
         $this->assertStringContainsString('map $http_upgrade $connection_upgrade {', $map);

@@ -29,3 +29,7 @@
 # /etc/nginx/snippets/grafana-upstream.conf
 # How THIS web server reaches Grafana — not necessarily the public Grafana URL.
 proxy_pass {{ ph.input('grafana-upstream') }};
+# Sends the upstream's host name in the TLS handshake (SNI) on https://; ignored
+# on http://. Without it a Grafana behind a proxy serving several TLS sites
+# (Nginx Proxy Manager, a shared nginx…) fails the handshake: 502.
+proxy_ssl_server_name on;

@@ -2,7 +2,7 @@
 
 | ------        | GLPI 11 | GLPI 10 |
 |-------------|----------|----------|
-| **Download**| [1.1.4](https://github.com/Open-SA/grafana/releases/tag/1.1.4)   | [1.0.3](https://github.com/Open-SA/grafana/releases/tag/1.0.3)   |
+| **Download**| [1.1.5](https://github.com/Open-SA/grafana/releases/tag/1.1.5)   | [1.0.3](https://github.com/Open-SA/grafana/releases/tag/1.0.3)   |
 | **Branch** | support/glpi11    | support/glpi10  |
 | **Status** | Latest  | Supported |
 
@@ -227,6 +227,11 @@ The **Route dashboards through a reverse proxy** checkbox (Reverse proxy tab) re
    ```nginx
    # /etc/nginx/snippets/grafana-upstream.conf
    proxy_pass http://your-grafana-host:3000; # Grafana's real address, reached over the network
+   # Sends the upstream's host name in the TLS handshake (SNI) when
+   # proxy_pass is https://; ignored on http://. Without it, a Grafana
+   # behind a proxy serving several TLS sites (Nginx Proxy Manager, a
+   # shared nginx…) fails the handshake and every request gets a 502.
+   proxy_ssl_server_name on;
    ```
 
    ```nginx
@@ -244,9 +249,12 @@ The **Route dashboards through a reverse proxy** checkbox (Reverse proxy tab) re
            # Required: auth_request otherwise forwards the ORIGINAL
            # request's HTTP method into this subrequest. Any POST through
            # /api/ (every panel's actual data query, e.g. /api/ds/query)
-           # would then reach this endpoint as a POST too, which GLPI's
-           # own CSRF checks reject with a 403 — breaking every panel's
-           # data load. This is a plain nginx auth_request + GLPI
+           # would then reach this endpoint as a body-less POST too, and
+           # go through GLPI's own CSRF check, which rejects it with a
+           # 403 whenever the browser doesn't mark it as same-origin —
+           # breaking every panel's data load. The check only asks "is
+           # this session allowed?": GET is always the right method.
+           # This is a plain nginx auth_request + GLPI
            # interaction, unrelated to Grafana's version or your network
            # topology — skipping it is the single most common way this
            # whole setup silently half-breaks (iframe loads, no data).
@@ -450,6 +458,14 @@ The **Route dashboards through a reverse proxy** checkbox (Reverse proxy tab) re
 5. Enable the **Route dashboards through a reverse proxy** checkbox in the **Reverse proxy** tab and save.
 6. Open the **Diagnostics and actions** tab and check that it reports no errors (see [Diagnostics](#diagnostics) below).
 
+### Several GLPI instances with the same Grafana
+
+One Grafana can serve more than one GLPI (eg. production and a test instance), with these limits:
+
+- **Reverse proxy mode:** each GLPI generates its own proxy shared secret. Add one line per GLPI to the `map` of the web server in front of Grafana instead of replacing the existing one, and list every GLPI origin in `[live] allowed_origins` (comma-separated).
+- **Token mode (JWT):** `[auth.jwt]` accepts a single `jwk_set_url`, so only one GLPI can sign the tokens Grafana accepts.
+- **Per-user mode:** each GLPI syncs dashboard permissions as if it were the only one; on the same dashboards, the last sync overwrites the other's. Give each GLPI its own dashboards.
+
 ### Diagnostics
 
 The **Diagnostics and actions** tab of the config page checks the **saved** configuration — on the GLPI side, through Grafana's API, and from your own browser — and changes nothing. The checks run when the tab is opened (and with its **Run the checks** button), not on every load of the config page, since they call Grafana.
@@ -460,7 +476,7 @@ Every row is green (OK), yellow (warning) or red (error), with what was found an
 
 | Group | What it checks |
 |---|---|
-| GLPI side | Grafana URL, user and password are saved; in proxy mode, the shared secret, the proxy base URL and the embed path; in `per_user` mode, that the permission sync automatic action is registered, enabled and has run. |
+| GLPI side | Grafana URL, user and password are saved; in proxy mode, the shared secret, the proxy base URL (that it is GLPI's own URL) and the embed path; in `per_user` mode, that the permission sync automatic action is registered, enabled and has run. |
 | Grafana account | The dedicated user can log in to Grafana's API; in `per_user` mode, that it is a Grafana Admin. API errors come with a hint by cause (DNS, connection refused, timeout, untrusted certificate, wrong password, wrong URL, redirect, URL rejected by GLPI's `GLPI_SERVERSIDE_URL_ALLOWLIST` — whose default rejects URLs with an explicit port such as `:3000`). |
 | Grafana settings (grafana.ini) | The settings Grafana is actually running with, compared with what the Setup guide asks for: `allow_embedding`, then `[auth.proxy]` and `[live] allowed_origins` in proxy mode, or `[auth.jwt]` (`jwk_set_url` pointing to this GLPI, `url_login`, `enable_login_token`, `username_claim`, `expect_claims`) otherwise. Requires the dedicated user to be a Grafana Admin; without it this group is skipped and `grafana.ini` has to be compared by hand. |
 | Security | Sends Grafana's URL a request with only the `X-WEBAUTH-USER` header (the dedicated user's own login — no password, no shared secret): Grafana must **not** log it in. Also runs with the proxy disabled, in case `[auth.proxy]` was left enabled in Grafana. Only the configured Grafana URL is tested; other addresses Grafana may be reachable at are not. |
@@ -690,6 +706,12 @@ El checkbox **Cargar los tableros a través de un proxy inverso** (pestaña Prox
    ```nginx
    # /etc/nginx/snippets/grafana-upstream.conf
    proxy_pass http://tu-host-de-grafana:3000; # dirección real de Grafana, cruzando la red
+   # Manda el nombre del host del upstream en el handshake TLS (SNI)
+   # cuando el proxy_pass es https://; con http:// no hace nada. Sin
+   # esto, un Grafana detrás de un proxy que sirve varios sitios TLS
+   # (Nginx Proxy Manager, un nginx compartido…) corta el handshake y
+   # todos los requests dan 502.
+   proxy_ssl_server_name on;
    ```
 
    ```nginx
@@ -709,8 +731,11 @@ El checkbox **Cargar los tableros a través de un proxy inverso** (pestaña Prox
            # HTTP del request ORIGINAL a esta subrequest. Cualquier POST
            # que pase por /api/ (la consulta real de datos de cualquier
            # panel, ej. /api/ds/query) llegaría entonces como POST acá
-           # también, y el chequeo CSRF propio de GLPI lo rechaza con un
-           # 403 — rompiendo la carga de datos de todos los paneles. Esto
+           # también, sin body, y pasaría por el chequeo CSRF propio de
+           # GLPI, que lo rechaza con un 403 cada vez que el navegador no
+           # lo marca como del mismo origen — rompiendo la carga de datos
+           # de todos los paneles. El chequeo solo pregunta "¿esta sesión
+           # tiene permiso?": GET siempre es el método correcto. Esto
            # es pura interacción nginx auth_request + GLPI, no depende de
            # la versión de Grafana ni de la topología de red — saltearse
            # esto es la forma más común en que todo este setup queda
@@ -918,6 +943,14 @@ El checkbox **Cargar los tableros a través de un proxy inverso** (pestaña Prox
 5. Activar el checkbox **Cargar los tableros a través de un proxy inverso** en la pestaña **Proxy inverso** y guardar.
 6. Abrir la pestaña **Diagnóstico y acciones** y verificar que no informe errores (ver [Diagnóstico](#diagnóstico) más abajo).
 
+### Varios GLPI con el mismo Grafana
+
+Un mismo Grafana puede atender a más de un GLPI (por ejemplo, producción y una instancia de pruebas), con estos límites:
+
+- **Modo reverse proxy:** cada GLPI genera su propio secreto compartido del proxy. Agregar una línea por GLPI en el `map` del servidor web delante de Grafana, en vez de reemplazar la que ya está, y poner el origen de cada GLPI en `[live] allowed_origins` (separados por comas).
+- **Modo token (JWT):** `[auth.jwt]` acepta un solo `jwk_set_url`, así que solo un GLPI puede firmar los tokens que acepta Grafana.
+- **Modo por usuario:** cada GLPI sincroniza los permisos de los tableros como si fuera el único; sobre los mismos tableros, el último sync pisa al del otro. Darle a cada GLPI sus propios tableros.
+
 ### Diagnóstico
 
 La pestaña **Diagnóstico y acciones** de la página de configuración revisa la configuración **guardada** — del lado de GLPI, a través de la API de Grafana y desde tu propio navegador — y no modifica nada. Los checks corren al abrir la pestaña (y con su botón **Ejecutar los checks**), no en cada carga de la página de configuración, porque le pegan a Grafana.
@@ -928,7 +961,7 @@ Cada fila queda en verde (OK), amarillo (Advertencia) o rojo (Error), con lo que
 
 | Grupo | Qué revisa |
 |---|---|
-| Lado de GLPI | URL, usuario y contraseña de Grafana guardados; en modo proxy, el secreto compartido, la URL base del proxy y la ruta de embebido; en modo `per_user`, que la acción automática de sincronización de permisos esté registrada, activa y haya corrido. |
+| Lado de GLPI | URL, usuario y contraseña de Grafana guardados; en modo proxy, el secreto compartido, la URL base del proxy (que sea la URL del propio GLPI) y la ruta de embebido; en modo `per_user`, que la acción automática de sincronización de permisos esté registrada, activa y haya corrido. |
 | Cuenta de Grafana | Que el usuario dedicado pueda loguearse en la API de Grafana; en modo `per_user`, que sea Grafana Admin. Los errores de API vienen con una pista según la causa (DNS, conexión rechazada, timeout, certificado no confiable, contraseña incorrecta, URL incorrecta, redirect, URL rechazada por `GLPI_SERVERSIDE_URL_ALLOWLIST` de GLPI — cuyo valor por defecto rechaza URLs con puerto explícito, como `:3000`). |
 | Configuración de Grafana (grafana.ini) | La configuración con la que Grafana está corriendo realmente, comparada con lo que pide la guía: `allow_embedding`, y después `[auth.proxy]` y `[live] allowed_origins` en modo proxy, o `[auth.jwt]` (`jwk_set_url` apuntando a este GLPI, `url_login`, `enable_login_token`, `username_claim`, `expect_claims`) si no. Requiere que el usuario dedicado sea Grafana Admin; sin eso el grupo queda como *Omitido* y hay que comparar el `grafana.ini` a mano. |
 | Seguridad | Le manda a la URL de Grafana un request con solo el header `X-WEBAUTH-USER` (el login del propio usuario dedicado — sin contraseña ni secreto compartido): Grafana **no** tiene que loguearlo. Corre también con el proxy desactivado, por si `[auth.proxy]` quedó activo en Grafana. Solo se prueba la URL de Grafana configurada; otras direcciones por las que se pueda llegar a Grafana no. |

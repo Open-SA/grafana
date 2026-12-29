@@ -37,9 +37,12 @@ server {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $document_root/index.php;
         fastcgi_param SCRIPT_NAME /index.php;
-        # Required: auth_request forwards the ORIGINAL method otherwise, and
-        # every panel's data query (POST /api/ds/query) would hit GLPI's CSRF
-        # check and fail with 403 — iframe loads, panels stay empty.
+        # Required: auth_request forwards the ORIGINAL method otherwise, so
+        # every panel's data query (POST /api/ds/query) would reach GLPI as a
+        # body-less POST and go through its CSRF check, which rejects it with
+        # a 403 whenever the browser marks it as not same-origin — iframe
+        # loads, panels stay empty. The check is a plain "is this session
+        # allowed?" question: a GET is always the right method for it.
         fastcgi_param REQUEST_METHOD GET;
         # $request_uri keeps the outer "/embed/..." URL during the subrequest;
         # $uri is this location's own path, which is what GLPI must route.
