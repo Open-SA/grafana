@@ -232,6 +232,14 @@
         </ul>
     {% endif %}
 
+    <h4>{{ __('Several GLPI instances with the same Grafana', 'grafana') }}</h4>
+    <ul>
+        <li data-setup-show="mode:proxy">{{ __('Each GLPI generates its own proxy shared secret: add one line per GLPI to the map of the web server in front of Grafana, instead of replacing the existing one.', 'grafana') }}</li>
+        <li data-setup-show="mode:proxy">{{ __('[live] allowed_origins takes a comma-separated list: add every GLPI origin.', 'grafana') }}</li>
+        <li data-setup-show="mode:jwt">{{ __('[auth.jwt] accepts a single jwk_set_url: only one GLPI can sign the tokens Grafana accepts.', 'grafana') }}</li>
+        <li>{{ __('In per-user mode, each GLPI syncs dashboard permissions as if it were the only one: on the same dashboards, the last sync overwrites the other\'s. Give each GLPI its own dashboards.', 'grafana') }}</li>
+    </ul>
+
     <h4>{{ __('Troubleshooting', 'grafana') }}</h4>
     <ul>
         <li>{{ __('Rejected requests are logged by the plugin itself, not by the web server: see grafana-errors.log (and grafana.log for accepted ones) in %s.', 'grafana')|format(log_dir) }}</li>
@@ -240,6 +248,7 @@
         <li data-setup-show="mode:proxy">{{ __('Blank iframe: check the browser console for a mixed-content error, fixed by the proxy_redirect line.', 'grafana') }}</li>
         <li data-setup-show="mode:proxy">{{ __('Grafana\'s own login page inside the iframe: the proxy shared secret differs between both web servers, or GLPI rejected the user (see the log above).', 'grafana') }}</li>
         <li data-setup-show="mode:proxy">{{ __('Grafana Live websocket fails with 400: [live] allowed_origins is missing, or a proxy in front strips the Upgrade/Connection headers.', 'grafana') }}</li>
+        <li data-setup-show="mode:proxy">{{ __('502 through the embed path: GLPI\'s web server cannot reach the address in grafana-upstream.conf; with an https:// address, also check that proxy_ssl_server_name is on.', 'grafana') }}</li>
         <li data-setup-show="mode:jwt">{{ __('Grafana logs "failed to verify JWT": run the curl check above; if it works, restart Grafana so it fetches the keys again.', 'grafana') }}</li>
     </ul>
 </div>

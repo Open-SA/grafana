@@ -200,7 +200,7 @@ final class Diagnostics
 
         $jwksUrl = $CFG_GLPI['url_base'] . '/plugins/grafana/front/jwks.php';
 
-        $results = self::checkGlpiSide($config, Config::getProxySecret(), self::loadSyncCronTask());
+        $results = self::checkGlpiSide($config, Config::getProxySecret(), self::loadSyncCronTask(), (string) $CFG_GLPI['url_base']);
 
         $grafanaUrl = (string) ($config['url'] ?? '');
         $results    = array_merge($results, self::checkGrafanaReachability(
@@ -566,12 +566,57 @@ final class Diagnostics
     }
 
     /**
+     * Where the browser loads dashboards from in proxy mode. It has to be
+     * GLPI's own web server: that is where the embed locations live and
+     * where the browser sends the GLPI session cookie auth_check needs.
+     *
+     * @param array<string, mixed> $context    SetupGuide::getContext()
+     * @param string|null          $glpiOrigin GLPI's own origin, null if unknown
+     *
+     * @return array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}
+     */
+    private static function checkProxyBaseUrl(array $context, ?string $glpiOrigin): array
+    {
+        $g     = self::GROUP_GLPI;
+        $label = __('Proxy base URL', 'grafana');
+        $hint  = $glpiOrigin !== null
+            ? sprintf(__('Set it to GLPI\'s URL (%s) in the Connection tab.', 'grafana'), $glpiOrigin)
+            : null;
+
+        if (!$context['proxy_base_url_set']) {
+            return self::result(
+                'proxy_base_url',
+                $g,
+                $label,
+                self::WARNING,
+                __('Empty: dashboards are loaded from the Grafana URL plus the embed path, instead of from GLPI\'s own web server.', 'grafana'),
+                $hint,
+            );
+        }
+
+        $browserOrigin = (string) $context['browser_origin'];
+        if ($glpiOrigin === null || strcasecmp($browserOrigin, $glpiOrigin) === 0) {
+            return self::result('proxy_base_url', $g, $label, self::OK, $browserOrigin);
+        }
+
+        return self::result(
+            'proxy_base_url',
+            $g,
+            $label,
+            self::WARNING,
+            sprintf(__('Dashboards are loaded from %1$s, not from GLPI (%2$s): unless that web server also serves GLPI, the browser does not send it the GLPI session and dashboard requests skip GLPI\'s embed locations.', 'grafana'), $browserOrigin, $glpiOrigin),
+            $hint,
+        );
+    }
+
+    /**
      * @param array<string, mixed>       $config
      * @param array<string, mixed>|null  $cronTask syncpermissions' glpi_crontasks row, null if not registered
+     * @param string                     $glpiUrl  GLPI's own URL ($CFG_GLPI['url_base']), '' if unknown
      *
      * @return list<array{id: string, group: string, label: string, status: string, detail: ?string, hint: ?string}>
      */
-    public static function checkGlpiSide(array $config, string $proxySecret, ?array $cronTask): array
+    public static function checkGlpiSide(array $config, string $proxySecret, ?array $cronTask, string $glpiUrl = ''): array
     {
         $results = [];
         $g       = self::GROUP_GLPI;
@@ -613,15 +658,7 @@ final class Diagnostics
                     __('No secret generated: Grafana cannot tell GLPI\'s requests apart from forged ones. Regenerate it from this tab, then update both web server configs.', 'grafana'),
                 );
 
-            $results[] = $context['proxy_base_url_set']
-                ? self::result('proxy_base_url', $g, __('Proxy base URL', 'grafana'), self::OK, (string) $context['browser_origin'])
-                : self::result(
-                    'proxy_base_url',
-                    $g,
-                    __('Proxy base URL', 'grafana'),
-                    self::WARNING,
-                    __('Empty: dashboards are loaded from the Grafana URL plus the embed path, instead of from GLPI\'s own web server.', 'grafana'),
-                );
+            $results[] = self::checkProxyBaseUrl($context, SetupGuide::origin($glpiUrl));
 
             $embedPath = (string) ($config['proxy_embed_path'] ?? '');
             if ($embedPath === '') {
