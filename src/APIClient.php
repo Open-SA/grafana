@@ -41,6 +41,7 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Message;
 use GuzzleHttp\Client as Guzzle_Client;
+use Psr\Http\Message\MessageInterface;
 use CommonGLPI;
 use GLPIKey;
 use GlpiPlugin\Grafana\Config;
@@ -79,10 +80,12 @@ class APIClient extends CommonGLPI
      */
     public function connect()
     {
-        // send connect with http query
-        $data = $this->httpQuery('search', [], 'GET');
+        // /api/user answers for any valid account — /api/search used to be
+        // checked here instead, which reported a working login as failed
+        // whenever the account simply couldn't see any dashboard yet.
+        $data = $this->httpQuery('user');
 
-        return (is_array($data) && count($data) > 0);
+        return is_array($data) && isset($data['login']);
     }
 
     public function getFolders()
@@ -119,6 +122,22 @@ class APIClient extends CommonGLPI
         $url .= '/api/';
 
         return $url;
+    }
+
+    /**
+     * Strip every header from a PSR-7 message before it's serialised into
+     * last_error / logged. The request carries our Basic Authorization
+     * credential; the response carries whatever headers Grafana chooses to
+     * send back (cookies, …) that we don't control. Neither should end up in
+     * files/_log/php-errors.log or on screen.
+     */
+    private static function withoutHeaders(MessageInterface $message): MessageInterface
+    {
+        foreach (array_keys($message->getHeaders()) as $name) {
+            $message = $message->withoutHeader($name);
+        }
+
+        return $message;
     }
 
     /**
@@ -187,11 +206,11 @@ class APIClient extends CommonGLPI
             ];
 
             if ($e instanceof RequestException) {
-                $this->last_error['request'] = Message::toString($e->getRequest());
+                $this->last_error['request'] = Message::toString(self::withoutHeaders($e->getRequest()));
 
                 if ($e->hasResponse()) {
                     $response                     = $e->getResponse();
-                    $this->last_error['response'] = Message::toString($response);
+                    $this->last_error['response'] = Message::toString(self::withoutHeaders($response));
 
                     // session with grafana ko, unset our token
                     if ($response->getStatusCode() == 401) {
