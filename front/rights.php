@@ -55,7 +55,7 @@ if (!empty($_POST['add_grant'])) {
         // auth_mode = per_user.
         if (!PermissionSync::syncDashboard($uuid)) {
             $message = __('Saved in GLPI, but pushing it to Grafana failed — check the API connection.', 'grafana');
-            Session::addMessageAfterRedirect($message, false, WARNING);
+            Session::addMessageAfterRedirect(htmlescape($message), false, WARNING);
         }
     }
     Html::back();
@@ -69,7 +69,7 @@ if (!empty($_POST['delete_grant'])) {
 
         if ($uuid !== null && !PermissionSync::syncDashboard($uuid)) {
             Session::addMessageAfterRedirect(
-                __('Removed in GLPI, but updating Grafana failed — check the API connection.', 'grafana'),
+                htmlescape(__('Removed in GLPI, but updating Grafana failed — check the API connection.', 'grafana')),
                 false,
                 WARNING,
             );

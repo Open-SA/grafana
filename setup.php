@@ -155,7 +155,7 @@ function plugin_version_grafana()
     return [
         'name'         => 'Grafana',
         'version'      => PLUGIN_GRAFANA_VERSION,
-        'author'       => '<a href="http://www.opensa.com.ar">Open Computación S.A.\'</a>',
+        'author'       => '<a href="http://www.opensa.com.ar">Opensa</a>',
         'license'      => 'GPLv2+',
         'homepage'     => 'https://github.com/Open-Sa/grafana',
         'requirements' => [

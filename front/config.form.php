@@ -31,8 +31,6 @@
  */
 
 use GlpiPlugin\Grafana\Config as GrafanaConfig;
-use Session;
-use Config;
 use GlpiPlugin\Grafana\APIClient;
 use GlpiPlugin\Grafana\PermissionSync;
 use GlpiPlugin\Grafana\PluginLog;
@@ -56,7 +54,7 @@ if (isset($_REQUEST["empty_button"])) {
     $key_pair = Token::generateKeyPair();
     if ($key_pair === false) {
         Session::addMessageAfterRedirect(
-            __('Could not generate a new RSA key pair.', 'grafana'),
+            htmlescape(__('Could not generate a new RSA key pair.', 'grafana')),
             false,
             ERROR,
         );
@@ -69,7 +67,7 @@ if (isset($_REQUEST["empty_button"])) {
     ]);
 
     Session::addMessageAfterRedirect(
-        __('Grafana signing keys rotated successfully.', 'grafana'),
+        htmlescape(__('Grafana signing keys rotated successfully.', 'grafana')),
         false,
         INFO,
     );
@@ -84,7 +82,7 @@ if (isset($_REQUEST["empty_button"])) {
     // nginx/Apache config (README) until someone updates it by hand, and
     // until they do, the proxy stops authenticating anyone.
     Session::addMessageAfterRedirect(
-        __('Proxy secret regenerated. Update the matching value in your Grafana-side web server config (see README) — until you do, the reverse proxy will stop authenticating users.', 'grafana'),
+        htmlescape(__('Proxy secret regenerated. Update the matching value in your Grafana-side web server config (see README) — until you do, the reverse proxy will stop authenticating users.', 'grafana')),
         false,
         WARNING,
     );
@@ -116,7 +114,7 @@ if (isset($_REQUEST["empty_button"])) {
 
     if (!empty($input['url']) && !Toolbox::isValidWebUrl($input['url'])) {
         Session::addMessageAfterRedirect(
-            __('Invalid Grafana URL: must be a valid http or https URL.', 'grafana'),
+            htmlescape(__('Invalid Grafana URL: must be a valid http or https URL.', 'grafana')),
             false,
             ERROR,
         );
@@ -134,7 +132,7 @@ if (isset($_REQUEST["empty_button"])) {
     // itself never issues an outbound request to it, so only the scheme check applies.
     if (!empty($input['proxy_base_url']) && !Toolbox::isValidWebUrl($input['proxy_base_url'])) {
         Session::addMessageAfterRedirect(
-            __('Invalid proxy base URL: must be a valid http or https URL.', 'grafana'),
+            htmlescape(__('Invalid proxy base URL: must be a valid http or https URL.', 'grafana')),
             false,
             ERROR,
         );
@@ -156,14 +154,14 @@ if (isset($_REQUEST["empty_button"])) {
         if (PermissionSync::syncAll()) {
             PluginLog::info('Legacy -> per_user migration completed successfully.');
             Session::addMessageAfterRedirect(
-                __('Existing dashboard permissions were migrated to per-user mode.', 'grafana'),
+                htmlescape(__('Existing dashboard permissions were migrated to per-user mode.', 'grafana')),
                 false,
                 INFO,
             );
         } else {
             PluginLog::error('Legacy -> per_user migration finished with at least one failed dashboard — see above.');
             $message = __('Switched to per-user mode but migration failed; save again to retry', 'grafana');
-            Session::addMessageAfterRedirect($message, false, WARNING);
+            Session::addMessageAfterRedirect(htmlescape($message), false, WARNING);
         }
     }
 
@@ -179,16 +177,16 @@ if (isset($_REQUEST["empty_button"])) {
         $err = $apiclient->getLastError();
         $errMsg = $err['exception'] ?? __('Unknown error', 'grafana');
         Session::addMessageAfterRedirect(
-            sprintf(__('Configuration saved, but Grafana theme sync failed: %s', 'grafana'), $errMsg),
+            htmlescape(sprintf(__('Configuration saved, but Grafana theme sync failed: %s', 'grafana'), $errMsg)),
             false,
             WARNING,
         );
     }
 
-    Session::addMessageAfterRedirect(__('Configuration saved successfully'), true);
+    Session::addMessageAfterRedirect(htmlescape(__('Configuration saved successfully')), true);
     Html::redirect(GrafanaConfig::getSearchURL());
 } else {
     $url = GrafanaConfig::getSearchURL();
-    Session::addMessageAfterRedirect(__('Theres been some kind of error'), false, ERROR);
+    Session::addMessageAfterRedirect(htmlescape(__('Theres been some kind of error')), false, ERROR);
     Html::redirect($url);
 }

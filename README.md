@@ -2,9 +2,11 @@
 
 | ------        | GLPI 12 | GLPI 11 | GLPI 10 |
 |-------------|----------|----------|----------|
-| **Download**| [1.2.0](https://github.com/Open-SA/grafana/releases/tag/1.2.0)   | [1.1.4](https://github.com/Open-SA/grafana/releases/tag/1.1.4)   | [1.0.3](https://github.com/Open-SA/grafana/releases/tag/1.0.3)   |
+| **Download**| [1.2.0](https://github.com/Open-SA/grafana/releases/tag/1.2.0)   | [1.1.5](https://github.com/Open-SA/grafana/releases/tag/1.1.5)   | [1.0.4](https://github.com/Open-SA/grafana/releases/tag/1.0.4)   |
 | **Branch** | main    | support/glpi11    | support/glpi10  |
-| **Status** | Latest  | Supported  | Supported |
+| **Status** | Latest  | Supported  | Security fixes only |
+
+1.0.x (GLPI 10) is not listed in the GLPI marketplace: install it from the release zip on GitHub.
 
 ## English version
 
@@ -270,7 +272,8 @@ The **Route dashboards through a reverse proxy** checkbox (Reverse proxy tab) re
            # go through GLPI's own CSRF check, which rejects it with a
            # 403 whenever the browser doesn't mark it as same-origin —
            # breaking every panel's data load. The check only asks "is
-           # this session allowed?": GET is always the right method. This is a plain nginx auth_request + GLPI
+           # this session allowed?": GET is always the right method.
+           # This is a plain nginx auth_request + GLPI
            # interaction, unrelated to Grafana's version or your network
            # topology — skipping it is the single most common way this
            # whole setup silently half-breaks (iframe loads, no data).

@@ -323,7 +323,7 @@ class APIClient extends CommonGLPI
 
             if (($this->last_error['transport'] ?? null) === self::TRANSPORT_TIMEOUT) {
                 Session::addMessageAfterRedirect(
-                    __('Query to grafana failed because operation timed out. Maybe you should increase the timeout value in plugin configuration', 'grafana'),
+                    htmlescape(__('Query to grafana failed because operation timed out. Maybe you should increase the timeout value in plugin configuration', 'grafana')),
                     true,
                     ERROR,
                 );

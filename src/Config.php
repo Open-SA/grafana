@@ -215,7 +215,7 @@ class Config extends CommonDBTM
 
         if (!empty($input['url']) && !\Toolbox::isValidWebUrl($input['url'])) {
             \Session::addMessageAfterRedirect(
-                __('Invalid Grafana URL: must be a valid http or https URL.', 'grafana'),
+                htmlescape(__('Invalid Grafana URL: must be a valid http or https URL.', 'grafana')),
                 false,
                 ERROR,
             );

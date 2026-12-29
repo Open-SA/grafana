@@ -31,7 +31,6 @@
  */
 
 use GlpiPlugin\Grafana\Dashboard;
-use Html;
 
 Session::checkLoginUser();
 
