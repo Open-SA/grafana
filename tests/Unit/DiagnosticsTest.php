@@ -159,6 +159,29 @@ final class DiagnosticsTest extends TestCase
         $this->assertSame(Diagnostics::WARNING, $unsafe['proxy_embed_path']);
     }
 
+    public function testGlpiSideProxyBaseUrlMustBeGlpi(): void
+    {
+        $glpi = 'https://glpi.example.com/glpi';
+
+        $same = Diagnostics::checkGlpiSide(self::config(['proxy_base_url' => 'https://GLPI.example.com']), self::SECRET, self::cron(), $glpi);
+        $this->assertSame(Diagnostics::OK, self::statuses($same)['proxy_base_url']);
+
+        // The production mistake: the proxy base URL pointing at Grafana.
+        $grafana = Diagnostics::checkGlpiSide(self::config(['proxy_base_url' => 'https://grafana.example.com']), self::SECRET, self::cron(), $glpi);
+        $this->assertSame(Diagnostics::WARNING, self::statuses($grafana)['proxy_base_url']);
+        $this->assertStringContainsString('https://grafana.example.com', self::detail($grafana, 'proxy_base_url'));
+        $hint = (string) array_column($grafana, 'hint', 'id')['proxy_base_url'];
+        $this->assertStringContainsString('https://glpi.example.com', $hint);
+
+        $empty = Diagnostics::checkGlpiSide(self::config(['proxy_base_url' => '']), self::SECRET, self::cron(), $glpi);
+        $this->assertSame(Diagnostics::WARNING, self::statuses($empty)['proxy_base_url']);
+        $this->assertNotNull(array_column($empty, 'hint', 'id')['proxy_base_url']);
+
+        // Unknown GLPI URL: nothing to compare against.
+        $unknown = Diagnostics::checkGlpiSide(self::config(['proxy_base_url' => 'https://grafana.example.com']), self::SECRET, self::cron());
+        $this->assertSame(Diagnostics::OK, self::statuses($unknown)['proxy_base_url']);
+    }
+
     public function testGlpiSideWithoutProxyAndInLegacyMode(): void
     {
         $statuses = self::statuses(Diagnostics::checkGlpiSide(
