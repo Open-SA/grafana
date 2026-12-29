@@ -2,6 +2,34 @@
  # -------------------------------------------------------------------------
  # Grafana plugin for GLPI
  # -------------------------------------------------------------------------
+ #
+ # LICENSE
+ #
+ # This file is part of Grafana.
+ #
+ # Grafana is free software; you can redistribute it and/or modify
+ # it under the terms of the GNU General Public License as published by
+ # the Free Software Foundation; either version 2 of the License, or
+ # (at your option) any later version.
+ #
+ # Grafana is distributed in the hope that it will be useful,
+ # but WITHOUT ANY WARRANTY; without even the implied warranty of
+ # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ # GNU General Public License for more details.
+ #
+ # You should have received a copy of the GNU General Public License
+ # along with Grafana. If not, see <http://www.gnu.org/licenses/>.
+ # -------------------------------------------------------------------------
+ # @copyright Copyright (C) 2025 by Grafana plugin team.
+ # @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ # @link      https://github.com/Open-Sa/grafana
+ # -------------------------------------------------------------------------
+ #}
+
+{#
+ # -------------------------------------------------------------------------
+ # Grafana plugin for GLPI
+ # -------------------------------------------------------------------------
  # Plugin configuration form (shown in Setup → General → Grafana tab).
  #
  # Variables:
@@ -95,20 +123,24 @@
                 </label>
                 <input type="text" name="username"
                        value="{{ current_config.username }}"
-                       required
+                       required autocomplete="off"
                        class="form-control grafana_control"
                        id="grafanaconfig_username">
             </div>
 
-            {# --- Password (never pre-filled) --- #}
+            {# --- Password: never sent to the browser. "new-password" keeps the
+                 browser's password manager from filling in a saved password
+                 (eg. the admin's own GLPI one), which saving would then send
+                 to Grafana. Left empty, the saved one is kept. --- #}
             <div class="grafana_field">
                 <label class="grafana_label" for="grafanaconfig_password">
                     {{ __('Dedicated Grafana user password', 'grafana') }}
                 </label>
-                <input type="password" name="fakefield" style="display:none;">
                 <div class="input-group grafana_control">
                     <input type="password" name="password"
                            class="form-control"
+                           autocomplete="new-password"
+                           {% if current_config.password is not empty %}placeholder="{{ __('Saved: leave empty to keep it', 'grafana') }}"{% endif %}
                            id="grafanaconfig_password">
                     <button type="button" class="btn btn-outline-secondary" id="toggle_password"
                             title="{{ __('Show/hide password', 'grafana') }}">
@@ -152,12 +184,12 @@
                     {{ __('JWT token lifetime (minutes)', 'grafana') }}
                 </label>
                 <input type="number" name="token_lifetime"
-                       value="{{ current_config.token_lifetime ?? 10 }}"
+                       value="{{ current_config.token_lifetime ?? 3 }}"
                        min="3"
                        class="form-control grafana_control"
                        id="grafanaconfig_token_lifetime"
                        style="max-width:100px;">
-                <small class="text-muted">{{ __('Minimum 3 minutes. Shorter values reduce the exposure window if a token is leaked, but increase refresh frequency.', 'grafana') }}</small>
+                <small class="text-muted">{{ __('Minimum 3 minutes (the default). Shorter values reduce the exposure window if a token is leaked, but increase refresh frequency — raise it if that frequent iframe refresh becomes noticeable.', 'grafana') }}</small>
             </div>
 
             {# Hidden inputs for clipboard JS translations #}

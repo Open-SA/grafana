@@ -45,7 +45,7 @@ On the plugin's configuration page, you will need to provide the following infor
   <li>& 3. <b>Grafana Credentials:</b> The <b>username</b> and <b>password</b> of a Grafana user. The plugin will use this account to connect to the API, retrieve the list of dashboards, and authenticate users to view them inside GLPI. You can control which dashboards are available by limiting this user's access within Grafana.</li>
   <li value="4"><b>JWKS URL:</b> This URL is required later when you configure authentication in Grafana.</li>
   <li><b>Use Light Theme:</b> Check this box to make the plugin use Grafana's light theme instead of the default dark theme.</li>
-  <li><b>Token lifetime:</b> Duration in minutes of the JWT token used to authenticate with Grafana. Default is 10 minutes; minimum is 3 minutes. The plugin refreshes the token automatically 2 minutes before it expires, so the minimum useful value is 3 minutes. Shorter lifetimes reduce the exposure window if a token is intercepted from a URL or log.</li>
+  <li><b>Token lifetime:</b> Duration in minutes of the JWT token used to authenticate with Grafana. Default and minimum are both 3 minutes — raise it if the resulting iframe refresh becomes noticeable; the plugin refreshes the token automatically 2 minutes before it expires. Shorter lifetimes reduce the exposure window if a token is intercepted from a URL or log.</li>
 </ol>
 
 ### Grafana server configuration
@@ -178,7 +178,7 @@ En la página de configuración del plugin dentro de GLPI, necesitarás proporci
   <li>& 3. <b>Credenciales de Grafana:</b> El <b>nombre de usuario</b> y la <b>contraseña</b> de un usuario de Grafana. El plugin utilizará esta cuenta para conectarse a la API, obtener la lista de paneles y autenticar a los usuarios para que puedan verlos dentro de GLPI. Se puede controlar qué paneles aparecen limitando los permisos de este usuario directamente en Grafana.</li>
   <li value="4"><b>URL del JWKS:</b> Esta URL será necesaria más adelante cuando configures la autenticación en Grafana.</li>
   <li><b>Usar Tema Claro:</b> Marcar esta casilla para que el plugin utilice el tema claro de Grafana en lugar del tema oscuro por defecto.</li>
-  <li><b>Duración del token:</b> Duración en minutos del token JWT utilizado para autenticarse con Grafana. El valor por defecto es 10 minutos; el mínimo es 3 minutos. El plugin renueva el token automáticamente 2 minutos antes de que expire, por lo que el valor mínimo útil es 3 minutos. Tiempos más cortos reducen la ventana de exposición si un token es interceptado desde una URL o un log.</li>
+  <li><b>Duración del token:</b> Duración en minutos del token JWT utilizado para autenticarse con Grafana. El valor por defecto y el mínimo son ambos 3 minutos — aumentarlo si el refresh del iframe que esto provoca se vuelve molesto; el plugin renueva el token automáticamente 2 minutos antes de que expire. Tiempos más cortos reducen la ventana de exposición si un token es interceptado desde una URL o un log.</li>
 </ol>
 
 ### Configuración del servidor Grafana

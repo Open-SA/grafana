@@ -2,47 +2,41 @@
 
 /**
  * -------------------------------------------------------------------------
- * Derived from Metabase plugin for GLPI
+ * Grafana plugin for GLPI
  * -------------------------------------------------------------------------
  *
  * LICENSE
  *
- * This file is based on Metabase.
+ * This file is part of Grafana.
  *
- * Metabase is free software; you can redistribute it and/or modify
+ * Grafana is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 2 of the License, or
  * (at your option) any later version.
  *
- * Metabase is distributed in the hope that it will be useful,
+ * Grafana is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Metabase. If not, see <http://www.gnu.org/licenses/>.
+ * along with Grafana. If not, see <http://www.gnu.org/licenses/>.
  * -------------------------------------------------------------------------
+ * @copyright Copyright (C) 2025 by Grafana plugin team.
  * @copyright Copyright (C) 2018-2023 by Metabase plugin team.
  * @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ * @link      https://github.com/Open-Sa/grafana
  * @link      https://github.com/pluginsGLPI/metabase
  * -------------------------------------------------------------------------
- * Modified by Grafana plugin team
- * @copyright Copyright (C) 2025 by Grafana plugin team.
- * @link      https://github.com/Open-Sa/grafana
- * -------------------------------------------------------------------------
- * Changes:
- * - Changed initialization logic to register hooks that it will use
  */
 
 use GlpiPlugin\Grafana\Config;
 use GlpiPlugin\Grafana\Dashboard;
 use GlpiPlugin\Grafana\DashboardRight;
-use Glpi\Http\Firewall;
-use Glpi\Http\SessionManager;
 
 require_once __DIR__ . '/src/Config.php';
 
-define('PLUGIN_GRAFANA_VERSION', '1.0.3');
+define('PLUGIN_GRAFANA_VERSION', '1.0.4');
 
 // Minimal GLPI version, inclusive
 define('PLUGIN_GRAFANA_MIN_GLPI', '10.0.0');
@@ -63,12 +57,6 @@ function plugin_init_grafana()
 {
     /** @var array $PLUGIN_HOOKS , @var array $CFG_GLPI*/
     global $PLUGIN_HOOKS, $CFG_GLPI;
-    if (version_compare($CFG_GLPI['version'], '11.0.0', '>=')) {
-        // Firewall and SessionManager are GLPI 11+ only
-        Firewall::addPluginStrategyForLegacyScripts('grafana', '#^/front/jwks.php$#', Firewall::STRATEGY_NO_CHECK);
-        SessionManager::registerPluginStatelessPath('grafana', '#^/front/jwks\.php$#');
-    }
-
     $PLUGIN_HOOKS['csrf_compliant']['grafana'] = true;
     $PLUGIN_HOOKS['secured_configs']['grafana'] = ['password', 'private_key'];
 
@@ -108,7 +96,7 @@ function plugin_version_grafana()
     return [
         'name'         => 'Grafana',
         'version'      => PLUGIN_GRAFANA_VERSION,
-        'author'       => '<a href="http://www.opensa.com.ar">Open Computación S.A.\'</a>',
+        'author'       => '<a href="http://www.opensa.com.ar">Opensa</a>',
         'license'      => 'GPLv2+',
         'homepage'     => 'https://github.com/Open-Sa/grafana',
         'requirements' => [

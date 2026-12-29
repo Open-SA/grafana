@@ -2,36 +2,32 @@
 
 /**
  * -------------------------------------------------------------------------
- * Derived from Metabase plugin for GLPI
+ * Grafana plugin for GLPI
  * -------------------------------------------------------------------------
  *
  * LICENSE
  *
- * This file is based on Metabase.
+ * This file is part of Grafana.
  *
- * Metabase is free software; you can redistribute it and/or modify
+ * Grafana is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 2 of the License, or
  * (at your option) any later version.
  *
- * Metabase is distributed in the hope that it will be useful,
+ * Grafana is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Metabase. If not, see <http://www.gnu.org/licenses/>.
+ * along with Grafana. If not, see <http://www.gnu.org/licenses/>.
  * -------------------------------------------------------------------------
+ * @copyright Copyright (C) 2025 by Grafana plugin team.
  * @copyright Copyright (C) 2018-2023 by Metabase plugin team.
  * @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ * @link      https://github.com/Open-Sa/grafana
  * @link      https://github.com/pluginsGLPI/metabase
  * -------------------------------------------------------------------------
- * Modified by Grafana plugin team
- * @copyright Copyright (C) 2025 by Grafana plugin team.
- * @link      https://github.com/Open-Sa/grafana
- * -------------------------------------------------------------------------
- * Changes:
- * - Adaptations to grafana API
  */
 
 namespace GlpiPlugin\Grafana;
@@ -41,6 +37,7 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Message;
 use GuzzleHttp\Client as Guzzle_Client;
+use Psr\Http\Message\MessageInterface;
 use CommonGLPI;
 use GLPIKey;
 use GlpiPlugin\Grafana\Config;
@@ -79,10 +76,12 @@ class APIClient extends CommonGLPI
      */
     public function connect()
     {
-        // send connect with http query
-        $data = $this->httpQuery('search', [], 'GET');
+        // /api/user answers for any valid account — /api/search used to be
+        // checked here instead, which reported a working login as failed
+        // whenever the account simply couldn't see any dashboard yet.
+        $data = $this->httpQuery('user');
 
-        return (is_array($data) && count($data) > 0);
+        return is_array($data) && isset($data['login']);
     }
 
     public function getFolders()
@@ -119,6 +118,22 @@ class APIClient extends CommonGLPI
         $url .= '/api/';
 
         return $url;
+    }
+
+    /**
+     * Strip every header from a PSR-7 message before it's serialised into
+     * last_error / logged. The request carries our Basic Authorization
+     * credential; the response carries whatever headers Grafana chooses to
+     * send back (cookies, …) that we don't control. Neither should end up in
+     * files/_log/php-errors.log or on screen.
+     */
+    private static function withoutHeaders(MessageInterface $message): MessageInterface
+    {
+        foreach (array_keys($message->getHeaders()) as $name) {
+            $message = $message->withoutHeader($name);
+        }
+
+        return $message;
     }
 
     /**
@@ -187,11 +202,11 @@ class APIClient extends CommonGLPI
             ];
 
             if ($e instanceof RequestException) {
-                $this->last_error['request'] = Message::toString($e->getRequest());
+                $this->last_error['request'] = Message::toString(self::withoutHeaders($e->getRequest()));
 
                 if ($e->hasResponse()) {
                     $response                     = $e->getResponse();
-                    $this->last_error['response'] = Message::toString($response);
+                    $this->last_error['response'] = Message::toString(self::withoutHeaders($response));
 
                     // session with grafana ko, unset our token
                     if ($response->getStatusCode() == 401) {
@@ -210,7 +225,10 @@ class APIClient extends CommonGLPI
 
             if (($_SESSION['glpi_use_mode'] ?? null) == Session::DEBUG_MODE) {
                 Toolbox::backtrace();
-                Toolbox::logDebug($this->last_error);
+                Toolbox::logInFile('php-errors', (string) json_encode(
+                    $this->last_error,
+                    JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR,
+                ) . "\n");
             }
 
             return false;

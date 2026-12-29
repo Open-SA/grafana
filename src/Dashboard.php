@@ -2,36 +2,32 @@
 
 /**
  * -------------------------------------------------------------------------
- * Derived from Metabase plugin for GLPI
+ * Grafana plugin for GLPI
  * -------------------------------------------------------------------------
  *
  * LICENSE
  *
- * This file is based on Metabase.
+ * This file is part of Grafana.
  *
- * Metabase is free software; you can redistribute it and/or modify
+ * Grafana is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation; either version 2 of the License, or
  * (at your option) any later version.
  *
- * Metabase is distributed in the hope that it will be useful,
+ * Grafana is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Metabase. If not, see <http://www.gnu.org/licenses/>.
+ * along with Grafana. If not, see <http://www.gnu.org/licenses/>.
  * -------------------------------------------------------------------------
+ * @copyright Copyright (C) 2025 by Grafana plugin team.
  * @copyright Copyright (C) 2018-2023 by Metabase plugin team.
  * @license   GPLv2 https://www.gnu.org/licenses/gpl-2.0.html
+ * @link      https://github.com/Open-Sa/grafana
  * @link      https://github.com/pluginsGLPI/metabase
  * -------------------------------------------------------------------------
- * Modified by Grafana plugin team
- * @copyright Copyright (C) 2025 by Grafana plugin team.
- * @link      https://github.com/Open-Sa/grafana
- * -------------------------------------------------------------------------
- * Changes:
- * - Changed the dashboard display auth logic to fit Grafana
  */
 
 namespace GlpiPlugin\Grafana;
@@ -67,7 +63,7 @@ class Dashboard extends CommonDBTM
         switch ($item->getType()) {
             case 'Central':
                 if (DashboardRight::canUserViewDashboards((int) Session::getLoginUserID())) {
-                    return self::createTabEntry(self::getTypeName(), 0, -1, 'ti ti-chart-infographic');
+                    return self::createTabEntry(self::getTypeName());
                 }
 
                 break;
@@ -97,14 +93,25 @@ class Dashboard extends CommonDBTM
     /**
      * Display central tab.
      *
-     * @param Central $item
-     * @param number $withtemplate
+     * @param Central    $item
+     * @param int|string $withtemplate
+     * @param bool       $is_helpdesk
      *
      * @return void
      */
     public static function showForCentral(Central $item, $withtemplate = 0, $is_helpdesk = false)
     {
         global $CFG_GLPI;
+
+        $userId = (int) Session::getLoginUserID();
+        if (!DashboardRight::canUserViewDashboards($userId)) {
+            // Every caller must earn the API call: front/selfservice.php has no
+            // tab-registration gate of its own (unlike the Central tab, see
+            // getTabNameForItem()/displayTabContentForItem() above), so without this
+            // a self-service user with zero grants would still trigger a live
+            // Grafana request and, on failure, see the raw error.
+            return;
+        }
 
         $apiclient = new APIClient();
 
@@ -116,7 +123,6 @@ class Dashboard extends CommonDBTM
             $apiError   = $apiclient->getLastError();
             $dashboards = [];
         } elseif (is_array($dashboards)) {
-            $userId     = (int) Session::getLoginUserID();
             $dashboards = array_filter(
                 $dashboards,
                 function ($dashboard) use ($userId) {
@@ -206,6 +212,7 @@ class Dashboard extends CommonDBTM
             'base_iframe_url' => $baseIframeUrl,
             'initial_token'   => $token_string,
             'refresh_url'     => $CFG_GLPI['url_base'] . '/plugins/grafana/ajax/refresh_token.php',
+            'token_lifetime'  => max(3, (int) ($config['token_lifetime'] ?? 3)),
         ]);
     }
 }
