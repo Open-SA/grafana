@@ -34,7 +34,7 @@ use CommonDBTM;
 
 class DashboardRight extends CommonDBTM
 {
-    public static $rightname = 'config';
+    public static string $rightname = 'config';
 
     public static function getTypeName($nb = 0)
     {

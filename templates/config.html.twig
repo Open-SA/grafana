@@ -127,7 +127,6 @@
        Save button (duplicated per tab purely so it's visible whichever one is
        open) submits all of them together as one save action. #}
     <form id="grafana_main_form" action="{{ form_url }}" method="post">
-        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="config_class"   value="GlpiPlugin\Grafana\Config">
         <input type="hidden" name="config_context" value="plugin:grafana">
     </form>
@@ -201,20 +200,24 @@
                     </label>
                     <input type="text" name="username" form="grafana_main_form"
                            value="{{ current_config.username }}"
-                           required
+                           required autocomplete="off"
                            class="form-control grafana_control"
                            id="grafanaconfig_username">
                 </div>
 
-                {# --- Password (never pre-filled) --- #}
+                {# --- Password: never sent to the browser. "new-password" keeps the
+                     browser's password manager from filling in a saved password
+                     (eg. the admin's own GLPI one), which saving would then send
+                     to Grafana. Left empty, the saved one is kept. --- #}
                 <div class="grafana_field">
                     <label class="grafana_label" for="grafanaconfig_password">
                         {{ __('Dedicated Grafana user password', 'grafana') }}
                     </label>
-                    <input type="password" name="fakefield" style="display:none;">
                     <div class="input-group grafana_control">
                         <input type="password" name="password" form="grafana_main_form"
                                class="form-control"
+                               autocomplete="new-password"
+                               {% if current_config.password is not empty %}placeholder="{{ __('Saved: leave empty to keep it', 'grafana') }}"{% endif %}
                                id="grafanaconfig_password">
                         <button type="button" class="btn btn-outline-secondary" id="toggle_password"
                                 title="{{ __('Show/hide password', 'grafana') }}">
@@ -380,7 +383,6 @@
         {# ── Context variables (own form, own save action) ──────────────── #}
         <div class="tab-pane fade" id="grafana-tab-variables" role="tabpanel">
             <form name="form_url_params" action="{{ form_url }}" method="post">
-                <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="config_class"   value="GlpiPlugin\Grafana\Config">
                 <input type="hidden" name="config_context" value="plugin:grafana">
 
@@ -453,8 +455,6 @@
 
                         <form name="form_rotate_keys" action="{{ form_url }}" method="post"
                               onsubmit="return confirm('{{ __('Rotating invalidates all unused tokens immediately. Continue?', 'grafana')|e('js') }}');">
-                            <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
-
                             <button type="submit" name="rotate_keys" value="1" class="btn btn-outline-danger">
                                 <i class="ti ti-refresh"></i>
                                 <span>{{ __('Rotate signing keys now', 'grafana') }}</span>
@@ -463,8 +463,6 @@
 
                         <form name="form_rotate_proxy_secret" action="{{ form_url }}" method="post"
                               onsubmit="return confirm('{{ __('The reverse proxy will stop authenticating users until you update the matching value in your Grafana-side web server config. Continue?', 'grafana')|e('js') }}');">
-                            <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
-
                             <button type="submit" name="rotate_proxy_secret" value="1" class="btn btn-outline-danger">
                                 <i class="ti ti-refresh"></i>
                                 <span>{{ __('Regenerate proxy shared secret', 'grafana') }}</span>

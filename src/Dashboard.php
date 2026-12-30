@@ -32,7 +32,6 @@
 
 namespace GlpiPlugin\Grafana;
 
-require_once __DIR__ . '/../vendor/autoload.php';
 use CommonDBTM;
 use CommonGLPI;
 use GlpiPlugin\Grafana\DashboardRight;

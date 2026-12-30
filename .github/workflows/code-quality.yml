@@ -17,27 +17,33 @@ jobs:
       - name: Run PHPCS
         run: phpcs --standard=PSR12 --extensions=php --ignore=vendor/*,stubs/* --report=full --warning-severity=0 .
 
-  # PHPStan is intentionally not run here: the glpi-project/phpstan-glpi
-  # extension refuses to run outside a real, nested GLPI installation
-  # ("phpstan-glpi rules are not expected to be executed outside the GLPI
-  # context"), which a bare repo checkout can never provide. It still runs
-  # locally via the pre-commit hook, where the plugin is developed inside
-  # an actual GLPI instance.
-
+  # psalm.xml loads GLPI core's autoloader (../../vendor/autoload.php), so the
+  # plugin has to sit inside a GLPI tree: same image and layout as
+  # glpi-project/plugin-ci-workflows (continuous-integration.yml, which also
+  # runs phpstan and plain psalm on main, tags and pull requests) and the
+  # GitLab psalm job.
   psalm:
     name: "Psalm (taint analysis)"
     runs-on: ubuntu-latest
+    container:
+      image: "ghcr.io/glpi-project/githubactions-glpi-apache:php-8.3-glpi-12.0.x"
+      # Same as plugin-ci-workflows: the checkout lands in GLPI's plugins/ dir.
+      options: >-
+        --volume ${{ github.workspace }}:/var/www/glpi/plugins:rw
+        --user github-actions-runner
+    defaults:
+      run:
+        shell: "sudo --set-home --user=www-data --preserve-env bash --noprofile --norc -eo pipefail {0}"
+        working-directory: "/var/www/glpi/plugins/grafana"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.2"
+          path: "grafana"
+          persist-credentials: false
 
       - name: Install Composer dependencies
-        run: composer install --prefer-dist --no-progress
+        run: composer install --prefer-dist --no-progress --no-interaction
 
       - name: Run Psalm
-        run: ./vendor/bin/psalm --taint-analysis
+        run: vendor/bin/psalm --taint-analysis --no-progress

@@ -32,20 +32,33 @@
 
 namespace GlpiPlugin\Grafana;
 
-use GuzzleHttp\Exception\GuzzleException;
-use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Exception\RequestException;
-use GuzzleHttp\Psr7\Message;
-use GuzzleHttp\Client as Guzzle_Client;
-use Psr\Http\Message\MessageInterface;
 use CommonGLPI;
+use Glpi\Toolbox\HttpClient;
 use GLPIKey;
 use GlpiPlugin\Grafana\Config;
 use Session;
-use Toolbox;
+use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
+use Symfony\Contracts\HttpClient\Exception\HttpExceptionInterface;
+use Symfony\Contracts\HttpClient\Exception\TimeoutExceptionInterface;
+use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 
 class APIClient extends CommonGLPI
 {
+    /**
+     * Kinds of transport failure, from APIClient::classifyTransportError():
+     * what Diagnostics turns into a hint (GLPI 12's client has no cURL errno).
+     */
+    public const TRANSPORT_BLOCKED = 'private_network_blocked';
+    public const TRANSPORT_DNS     = 'dns';
+    public const TRANSPORT_CONNECT = 'connect';
+    public const TRANSPORT_TIMEOUT = 'timeout';
+    public const TRANSPORT_TLS     = 'tls';
+
+    /** Seconds without data (also covers a connection that never completes). */
+    private const IDLE_TIMEOUT = 5;
+    /** Seconds for the whole request. */
+    private const MAX_DURATION = 5;
+
     private $api_config = [];
     private $last_error = [];
 
@@ -111,44 +124,34 @@ class APIClient extends CommonGLPI
      */
     public function getUserWithForgedProxyHeader(string $headerName, string $login): array|false
     {
-        $base_uri = $this->getAPIBaseUri();
-        if (!Toolbox::isUrlSafe($base_uri)) {
-            $this->last_error = [
-                'title'     => 'Grafana API error',
-                'exception' => __('Configured Grafana URL is not allowed by the URL allow-list.', 'grafana'),
-                'reason'    => 'url_not_allowed',
-            ];
-
-            return false;
-        }
-
         try {
-            $response = (new Guzzle_Client(['base_uri' => $base_uri]))->request('GET', 'user', [
-                'allow_redirects' => false,
-                'http_errors'     => false,
-                'timeout'         => 5,
-                'connect_timeout' => 2,
-                'headers'         => [
-                    'Accept'    => 'application/json',
-                    $headerName => $login,
-                ],
-            ]);
-        } catch (GuzzleException $e) {
-            $this->last_error = [
-                'title'     => 'Grafana API error',
-                'exception' => $e->getMessage(),
-            ];
-            if ($e instanceof RequestException || $e instanceof ConnectException) {
-                $this->last_error['curl_errno'] = $e->getHandlerContext()['errno'] ?? null;
+            try {
+                $response = self::httpClient()->request('GET', 'user', [
+                    'base_uri'      => $this->getAPIBaseUri(),
+                    'max_redirects' => 0,
+                    'timeout'       => self::IDLE_TIMEOUT,
+                    'max_duration'  => self::MAX_DURATION,
+                    'headers'       => [
+                        'Accept'    => 'application/json',
+                        $headerName => $login,
+                    ],
+                ]);
+            } catch (HttpExceptionInterface $e) {
+                // GLPI's client throws on any 3xx/4xx/5xx; here every status
+                // is an answer to look at, not a failure.
+                $response = $e->getResponse();
             }
 
+            $http_code = $response->getStatusCode();
+            $data      = json_decode($response->getContent(false), true);
+        } catch (TransportExceptionInterface $e) {
+            $this->last_error = self::transportError($e);
+
             return false;
         }
 
-        $data = json_decode((string) $response->getBody(), true);
-
         return [
-            'http_code' => $response->getStatusCode(),
+            'http_code' => $http_code,
             'login'     => is_array($data) && isset($data['login']) ? (string) $data['login'] : null,
         ];
     }
@@ -204,141 +207,123 @@ class APIClient extends CommonGLPI
     }
 
     /**
-     * Strip every header from a PSR-7 message before it's serialised into
-     * last_error / logged. The request carries our Basic Authorization
-     * credential; the response carries whatever headers Grafana chooses to
-     * send back (cookies, …) that we don't control. Neither should end up in
-     * files/_log/php-errors.log or on screen.
+     * GLPI's outbound HTTP client, in the plugin's own context.
+     *
+     * What that context allows (private networks, outbound proxy): see NetworkAccess.
      */
-    private static function withoutHeaders(MessageInterface $message): MessageInterface
+    private static function httpClient(): HttpClient
     {
-        foreach (array_keys($message->getHeaders()) as $name) {
-            $message = $message->withoutHeader($name);
-        }
+        return new HttpClient(context: NetworkAccess::CONTEXT);
+    }
 
-        return $message;
+    /**
+     * What kind of transport failure a message from GLPI's HTTP client
+     * (Symfony's, on cURL) describes. Matched on the message because that's
+     * all the client exposes; null when it isn't one of the known kinds.
+     */
+    public static function classifyTransportError(string $message, bool $isTimeout = false): ?string
+    {
+        return match (true) {
+            (bool) preg_match('/^(Host|IP) ".*" is blocked for /', $message) => self::TRANSPORT_BLOCKED,
+            $isTimeout,
+            (bool) preg_match('/timed out|Timeout was reached|Idle timeout reached|Max duration was reached/i', $message) => self::TRANSPORT_TIMEOUT,
+            (bool) preg_match('/Could not resolve (host|proxy)/i', $message) => self::TRANSPORT_DNS,
+            (bool) preg_match('/SSL|TLS|certificate/i', $message) => self::TRANSPORT_TLS,
+            (bool) preg_match('/Failed to connect|Could not connect|Connection refused/i', $message) => self::TRANSPORT_CONNECT,
+            default => null,
+        };
+    }
+
+    /**
+     * @return array{title: string, exception: string, transport: ?string}
+     */
+    private static function transportError(TransportExceptionInterface $e): array
+    {
+        return [
+            'title'     => 'Grafana API error',
+            'exception' => $e->getMessage(),
+            'transport' => self::classifyTransportError($e->getMessage(), $e instanceof TimeoutExceptionInterface),
+        ];
     }
 
     /**
      * Send an http query to the grafana api
      *
-     * @param  string $resource the endpoint to use
+     * @param  string $resource the endpoint to use, relative to /api/ (may carry a query string)
      * @param  array  $params   an array containg these possible options:
-     *                             - _with_metadata (bool, default false)
-     *                             - allow_redirects (bool, default false)
-     *                             - timeout (int, default 5)
-     *                             - connect_timeout (int, default 2)
-     *                             - debug (bool, default false)
-     *                             - verify (bool, default based on plugin config), check ssl certificate
      *                             - query (array) url parameters
-     *                             - body (string) raw data to send in body
-     *                             - json (array) array to pass into the body chich will be json_encoded
-     *                             - json (headers) http headers
+     *                             - json (array) data sent as the JSON body
      * @param  string $method   Http verb (ex: GET, POST, etc)
      * @return array|false  data returned by the api
      */
     public function httpQuery($resource = '', $params = [], $method = 'GET')
     {
-        // declare default params
-        $default_params = [
-            '_with_metadata'  => false,
-            'allow_redirects' => false,
-            'timeout'         => 5,
-            'connect_timeout' => 2,
-            'debug'           => false,
-            'verify'          => true,
-            'query'           => [], // url parameter
-            'body'            => '', // raw data to send in body
-            'json'            => [], // json data to send
-            'headers'         => [
-                'content-type' => 'application/json',
-                'Accept'                         => 'application/json',
+        $options = [
+            'base_uri'      => $this->getAPIBaseUri(),
+            'auth_basic'    => [
+                (string) $this->api_config['username'],
+                (string) (new GLPIKey())->decrypt($this->api_config['password']),
+            ],
+            'max_redirects' => 0,
+            'timeout'       => self::IDLE_TIMEOUT,
+            'max_duration'  => self::MAX_DURATION,
+            'headers'       => [
+                'Accept' => 'application/json',
             ],
         ];
 
-        $user_pass_string = $this->api_config['username'] . ':' . (new GLPIKey())->decrypt($this->api_config['password']);
-        $base64_token = base64_encode($user_pass_string);
-
-        $default_params['headers']['Authorization'] =  "Basic " . $base64_token;
-
-        // 'json' is the caller's actual API payload — keep it out of the
-        // generic empty-value stripping below. An intentionally empty nested
-        // array (eg. {"items": []}, to revoke every permission on a
-        // dashboard) is meaningful data, not a default to clean up:
-        // stripping it collapses 'json' itself down to an empty array,
-        // which Guzzle then encodes as the JSON literal "[]" instead of an
-        // object, and Grafana rejects that as a malformed body.
-        $callerJson = array_key_exists('json', $params) ? $params['json'] : null;
-        unset($params['json']);
-
-        // merge default params
-        $params = array_replace_recursive($default_params, $params);
-        //remove empty values
-        $params = plugin_grafana_recursive_remove_empty($params);
-
-        if ($callerJson !== null) {
-            $params['json'] = $callerJson;
+        if (!empty($params['query'])) {
+            $options['query'] = $params['query'];
         }
 
-        $base_uri = $this->getAPIBaseUri();
-
-        // Config save-time validation (front/config.form.php, Config::configUpdate())
-        // covers the normal path, but a stale config saved before this check existed, or
-        // one touched directly through the console/DB, would still reach here otherwise.
-        if (!Toolbox::isUrlSafe($base_uri)) {
-            $this->last_error = [
-                'title'     => 'Grafana API error',
-                'exception' => __('Configured Grafana URL is not allowed by the URL allow-list.', 'grafana'),
-                'reason'    => 'url_not_allowed',
-            ];
-            PluginLog::error(sprintf('%s %s rejected: %s', $method, $resource, $this->last_error['exception']));
-
-            return false;
+        // 'json' is the caller's actual API payload, sent as given even when
+        // it holds empty arrays: {"items": []} (revoke every permission on a
+        // dashboard) is meaningful data. The client sets the content type.
+        if (array_key_exists('json', $params)) {
+            $options['json'] = $params['json'];
         }
-
-        // init guzzle
-        $http_client = new Guzzle_Client(['base_uri' => $base_uri]);
 
         // send http request
         try {
-            $response = $http_client->request(
-                $method,
-                $resource,
-                $params,
-            );
-        } catch (GuzzleException $e) {
-            $safe_params = $params;
-            unset($safe_params['headers']['Authorization']);
-            $this->last_error = [
-                'title'     => 'Grafana API error',
-                'exception' => $e->getMessage(),
-                'params'    => $safe_params,
-            ];
+            $response  = self::httpClient()->request($method, $resource, $options);
+            $http_code = $response->getStatusCode();
+            $json      = $response->getContent();
+        } catch (ExceptionInterface $e) {
+            $safe_options = $options;
+            unset($safe_options['auth_basic']);
 
-            // cURL's error number (6 = DNS, 7 = refused, 28 = timeout, 60 =
-            // untrusted certificate…) — what Diagnostics turns into a hint.
-            if ($e instanceof RequestException || $e instanceof ConnectException) {
-                $this->last_error['curl_errno'] = $e->getHandlerContext()['errno'] ?? null;
+            if ($e instanceof TransportExceptionInterface) {
+                $this->last_error = self::transportError($e);
+            } else {
+                $this->last_error = [
+                    'title'     => 'Grafana API error',
+                    'exception' => $e->getMessage(),
+                ];
             }
+            $this->last_error['request'] = sprintf('%s %s', $method, $resource);
+            $this->last_error['params']  = $safe_options;
 
-            if ($e instanceof RequestException) {
-                $this->last_error['request'] = Message::toString(self::withoutHeaders($e->getRequest()));
+            if ($e instanceof HttpExceptionInterface) {
+                // 3xx (redirects aren't followed), 4xx and 5xx. Only the
+                // status and body are kept: the response headers are
+                // whatever Grafana chooses to send (cookies, …).
+                $response                      = $e->getResponse();
+                $this->last_error['http_code'] = $response->getStatusCode();
+                try {
+                    $this->last_error['response'] = $response->getContent(false);
+                } catch (TransportExceptionInterface) {
+                    // The status is what matters; the body may not be readable.
+                }
 
-                if ($e->hasResponse()) {
-                    $response                     = $e->getResponse();
-                    $this->last_error['response']  = Message::toString(self::withoutHeaders($response));
-                    $this->last_error['http_code'] = $response->getStatusCode();
-
-                    // session with grafana ko, unset our token
-                    if ($response->getStatusCode() == 401) {
-                        unset($_SESSION['grafana']['session_token']);
-                    }
+                // session with grafana ko, unset our token
+                if ($response->getStatusCode() == 401) {
+                    unset($_SESSION['grafana']['session_token']);
                 }
             }
 
-            if ($e instanceof ConnectException) {
+            if (($this->last_error['transport'] ?? null) === self::TRANSPORT_TIMEOUT) {
                 Session::addMessageAfterRedirect(
-                    __('Query to grafana failed because operation timed out. Maybe you should increase the timeout value in plugin configuration', 'grafana'),
+                    htmlescape(__('Query to grafana failed because operation timed out. Maybe you should increase the timeout value in plugin configuration', 'grafana')),
                     true,
                     ERROR,
                 );
@@ -346,8 +331,8 @@ class APIClient extends CommonGLPI
 
             PluginLog::error(sprintf('%s %s failed: %s', $method, $resource, $e->getMessage()));
 
-            // The full request/response (headers already stripped) next to
-            // that line, only while GLPI is in debug mode.
+            // The full request/response (credentials and headers left out)
+            // next to that line, only while GLPI is in debug mode.
             if (($_SESSION['glpi_use_mode'] ?? null) == Session::DEBUG_MODE) {
                 PluginLog::error((string) json_encode(
                     $this->last_error,
@@ -359,11 +344,6 @@ class APIClient extends CommonGLPI
         }
 
         // parse http response
-        $http_code = $response->getStatusCode();
-        $headers   = $response->getHeaders();
-
-        // cast body as string, guzzle return streams
-        $json = (string) $response->getBody();
         $data = json_decode($json, true);
 
         if (json_last_error() !== JSON_ERROR_NONE) {
@@ -371,18 +351,11 @@ class APIClient extends CommonGLPI
                 'title'     => 'Grafana API error',
                 'exception' => 'Response is not valid JSON — possible proxy or authentication page intercepting the request',
                 'response'  => substr($json, 0, 500),
-                // A 3xx lands here too: redirects aren't followed.
                 'http_code' => $http_code,
             ];
             PluginLog::error(sprintf('%s %s failed: %s', $method, $resource, $this->last_error['exception']));
 
             return false;
-        }
-
-        //append metadata
-        if ($params['_with_metadata']) {
-            $data['_headers']   = $headers;
-            $data['_http_code'] = $http_code;
         }
 
         return $data;

@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: grafana\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 15:03-0300\n"
-"PO-Revision-Date: 2026-12-16 15:03-0300\n"
+"POT-Creation-Date: 2026-12-18 16:57-0300\n"
+"PO-Revision-Date: 2026-12-18 16:57-0300\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
 "Language: en_GB\n"
@@ -17,12 +17,12 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: templates/diagnostics/results.html.twig src/Diagnostics.php:389
+#: templates/diagnostics/results.html.twig src/Diagnostics.php:396
 #, php-format
 msgid "Errors: %1$d — warnings: %2$d."
 msgstr "Errors: %1$d — warnings: %2$d."
 
-#: templates/diagnostics/results.html.twig src/Diagnostics.php:390
+#: templates/diagnostics/results.html.twig src/Diagnostics.php:397
 msgid "No problems found."
 msgstr "No problems found."
 
@@ -107,7 +107,7 @@ msgstr "Change it with \"Authentication mode\" in the Connection tab."
 msgid "Connection"
 msgstr "Connection"
 
-#: templates/config.html.twig src/Diagnostics.php:594 src/Diagnostics.php:643
+#: templates/config.html.twig src/Diagnostics.php:646 src/Diagnostics.php:687
 msgid "Reverse proxy"
 msgstr "Reverse proxy"
 
@@ -131,17 +131,21 @@ msgstr "Setup guide"
 msgid "Diagnostics and actions"
 msgstr "Diagnostics and actions"
 
-#: templates/config.html.twig src/Diagnostics.php:573
+#: templates/config.html.twig src/Diagnostics.php:625
 msgid "Grafana URL"
 msgstr "Grafana URL"
 
-#: templates/config.html.twig src/Diagnostics.php:573
+#: templates/config.html.twig src/Diagnostics.php:625
 msgid "Dedicated Grafana user"
 msgstr "Dedicated Grafana user"
 
-#: templates/config.html.twig src/Diagnostics.php:573
+#: templates/config.html.twig src/Diagnostics.php:625
 msgid "Dedicated Grafana user password"
 msgstr "Dedicated Grafana user password"
+
+#: templates/config.html.twig
+msgid "Saved: leave empty to keep it"
+msgstr "Saved: leave empty to keep it"
 
 #: templates/config.html.twig
 msgid "Show/hide password"
@@ -177,8 +181,7 @@ msgstr ""
 "Requires nginx/Apache configured as described in the README — do not enable "
 "this without that setup in place."
 
-#: templates/config.html.twig src/Diagnostics.php:610 src/Diagnostics.php:614
-#: src/Diagnostics.php:650
+#: templates/config.html.twig src/Diagnostics.php:581 src/Diagnostics.php:694
 msgid "Proxy base URL"
 msgstr "Proxy base URL"
 
@@ -206,8 +209,8 @@ msgstr ""
 "Must match the location path your nginx/Apache config uses for the "
 "authenticated embed route — see README."
 
-#: templates/config.html.twig src/Diagnostics.php:600 src/Diagnostics.php:604
-#: src/Diagnostics.php:649
+#: templates/config.html.twig src/Diagnostics.php:652 src/Diagnostics.php:656
+#: src/Diagnostics.php:693
 msgid "Proxy shared secret"
 msgstr "Proxy shared secret"
 
@@ -420,6 +423,71 @@ msgstr ""
 "never sent to GLPI."
 
 #: templates/setup/guide.html.twig
+msgid "Let GLPI reach Grafana's API"
+msgstr "Let GLPI reach Grafana's API"
+
+#: templates/setup/guide.html.twig
+msgid ""
+"Needed by both setups: GLPI calls Grafana's API from the server (dashboard "
+"list, permissions, diagnostics). GLPI refuses server-side requests to "
+"private networks and loopback (localhost, 10.x, 172.16-31.x, 192.168.x, …) "
+"unless they are allowed for the plugin."
+msgstr ""
+"Needed by both setups: GLPI calls Grafana's API from the server (dashboard "
+"list, permissions, diagnostics). GLPI refuses server-side requests to "
+"private networks and loopback (localhost, 10.x, 172.16-31.x, 192.168.x, …) "
+"unless they are allowed for the plugin."
+
+#: templates/setup/guide.html.twig
+#, php-format
+msgid ""
+"GLPI sends these requests through its outbound proxy (%s), so the private "
+"network restriction does not apply. An internal Grafana is usually not "
+"reachable through that proxy, though: in that case exclude \"Grafana\" in "
+"Setup > General > System > Proxy exclusions, and allow the plugin below."
+msgstr ""
+"GLPI sends these requests through its outbound proxy (%s), so the private "
+"network restriction does not apply. An internal Grafana is usually not "
+"reachable through that proxy, though: in that case exclude \"Grafana\" in "
+"Setup > General > System > Proxy exclusions, and allow the plugin below."
+
+#: templates/setup/guide.html.twig
+#, php-format
+msgid ""
+"\"Grafana\" is excluded from GLPI's outbound proxy (%s): GLPI connects to it "
+"directly."
+msgstr ""
+"\"Grafana\" is excluded from GLPI's outbound proxy (%s): GLPI connects to it "
+"directly."
+
+#: templates/setup/guide.html.twig
+msgid "Already allowed"
+msgstr "Already allowed"
+
+#: templates/setup/guide.html.twig
+#, php-format
+msgid ""
+"If Grafana is on a private network or loopback (most installs), add this to "
+"%s, creating the file if needed. The list keeps the contexts GLPI allows "
+"today: defining the constant replaces the default one. If the file already "
+"defines it, add the plugin's line to that list instead (a second define "
+"fails)."
+msgstr ""
+"If Grafana is on a private network or loopback (most installs), add this to "
+"%s, creating the file if needed. The list keeps the contexts GLPI allows "
+"today: defining the constant replaces the default one. If the file already "
+"defines it, add the plugin's line to that list instead (a second define "
+"fails)."
+
+#: templates/setup/guide.html.twig
+msgid ""
+"PHP reads it on the next request: no restart needed (unless OPcache is set "
+"not to check timestamps). Then run the Diagnostics tab."
+msgstr ""
+"PHP reads it on the next request: no restart needed (unless OPcache is set "
+"not to check timestamps). Then run the Diagnostics tab."
+
+#: templates/setup/guide.html.twig
 msgid "Proxy base URL and embed path"
 msgstr "Proxy base URL and embed path"
 
@@ -612,6 +680,44 @@ msgid "Automatic actions"
 msgstr "Automatic actions"
 
 #: templates/setup/guide.html.twig
+msgid "Several GLPI instances with the same Grafana"
+msgstr "Several GLPI instances with the same Grafana"
+
+#: templates/setup/guide.html.twig
+msgid ""
+"Each GLPI generates its own proxy shared secret: add one line per GLPI to "
+"the map of the web server in front of Grafana, instead of replacing the "
+"existing one."
+msgstr ""
+"Each GLPI generates its own proxy shared secret: add one line per GLPI to "
+"the map of the web server in front of Grafana, instead of replacing the "
+"existing one."
+
+#: templates/setup/guide.html.twig
+msgid ""
+"[live] allowed_origins takes a comma-separated list: add every GLPI origin."
+msgstr ""
+"[live] allowed_origins takes a comma-separated list: add every GLPI origin."
+
+#: templates/setup/guide.html.twig
+msgid ""
+"[auth.jwt] accepts a single jwk_set_url: only one GLPI can sign the tokens "
+"Grafana accepts."
+msgstr ""
+"[auth.jwt] accepts a single jwk_set_url: only one GLPI can sign the tokens "
+"Grafana accepts."
+
+#: templates/setup/guide.html.twig
+msgid ""
+"In per-user mode, each GLPI syncs dashboard permissions as if it were the "
+"only one: on the same dashboards, the last sync overwrites the other's. Give "
+"each GLPI its own dashboards."
+msgstr ""
+"In per-user mode, each GLPI syncs dashboard permissions as if it were the "
+"only one: on the same dashboards, the last sync overwrites the other's. Give "
+"each GLPI its own dashboards."
+
+#: templates/setup/guide.html.twig
 msgid "Troubleshooting"
 msgstr "Troubleshooting"
 
@@ -663,6 +769,16 @@ msgid ""
 msgstr ""
 "Grafana Live websocket fails with 400: [live] allowed_origins is missing, or "
 "a proxy in front strips the Upgrade/Connection headers."
+
+#: templates/setup/guide.html.twig
+msgid ""
+"502 through the embed path: GLPI's web server cannot reach the address in "
+"grafana-upstream.conf; with an https:// address, also check that "
+"proxy_ssl_server_name is on."
+msgstr ""
+"502 through the embed path: GLPI's web server cannot reach the address in "
+"grafana-upstream.conf; with an https:// address, also check that "
+"proxy_ssl_server_name is on."
 
 #: templates/setup/guide.html.twig
 msgid ""
@@ -812,35 +928,27 @@ msgstr ""
 "server config (see README) — until you do, the reverse proxy will stop "
 "authenticating users."
 
-#: front/config.form.php:119 src/Config.php:214
+#: front/config.form.php:119 src/Config.php:218
 msgid "Invalid Grafana URL: must be a valid http or https URL."
 msgstr "Invalid Grafana URL: must be a valid http or https URL."
 
-#: front/config.form.php:135 src/Config.php:227
-msgid ""
-"Invalid Grafana URL: not allowed by this instance's server-side URL allow-"
-"list."
-msgstr ""
-"Invalid Grafana URL: not allowed by this instance's server-side URL allow-"
-"list."
-
-#: front/config.form.php:148
+#: front/config.form.php:137
 msgid "Invalid proxy base URL: must be a valid http or https URL."
 msgstr "Invalid proxy base URL: must be a valid http or https URL."
 
-#: front/config.form.php:170
+#: front/config.form.php:159
 msgid "Existing dashboard permissions were migrated to per-user mode."
 msgstr "Existing dashboard permissions were migrated to per-user mode."
 
-#: front/config.form.php:176
+#: front/config.form.php:165
 msgid "Switched to per-user mode but migration failed; save again to retry"
 msgstr "Switched to per-user mode but migration failed; save again to retry"
 
-#: front/config.form.php:191
+#: front/config.form.php:180
 msgid "Unknown error"
 msgstr "Unknown error"
 
-#: front/config.form.php:193
+#: front/config.form.php:182
 #, php-format
 msgid "Configuration saved, but Grafana theme sync failed: %s"
 msgstr "Configuration saved, but Grafana theme sync failed: %s"
@@ -917,23 +1025,23 @@ msgstr "Not applicable"
 msgid "Running"
 msgstr "Running"
 
-#: src/Diagnostics.php:230 src/Diagnostics.php:754 src/Diagnostics.php:794
+#: src/Diagnostics.php:237 src/Diagnostics.php:886 src/Diagnostics.php:926
 msgid "Needs a working login to the Grafana API (above)."
 msgstr "Needs a working login to the Grafana API (above)."
 
-#: src/Diagnostics.php:237
+#: src/Diagnostics.php:244
 msgid "Grafana's [auth.proxy] is disabled: it ignores any user header."
 msgstr "Grafana's [auth.proxy] is disabled: it ignores any user header."
 
-#: src/Diagnostics.php:296
+#: src/Diagnostics.php:303
 msgid "Grafana's API answers through the embed path"
 msgstr "Grafana's API answers through the embed path"
 
-#: src/Diagnostics.php:297
+#: src/Diagnostics.php:304
 msgid "Grafana Live websocket connects through the embed path"
 msgstr "Grafana Live websocket connects through the embed path"
 
-#: src/Diagnostics.php:304
+#: src/Diagnostics.php:311
 msgid ""
 "Only used in reverse proxy mode: with the token in the URL, the browser "
 "talks to Grafana directly."
@@ -941,11 +1049,11 @@ msgstr ""
 "Only used in reverse proxy mode: with the token in the URL, the browser "
 "talks to Grafana directly."
 
-#: src/Diagnostics.php:307
+#: src/Diagnostics.php:314
 msgid "Needs a valid embed path (above)."
 msgstr "Needs a valid embed path (above)."
 
-#: src/Diagnostics.php:310
+#: src/Diagnostics.php:317
 msgid ""
 "You have no dashboard grant, so in per-user mode GLPI rejects your requests "
 "to Grafana by design. Run the checks as a user who can see a dashboard."
@@ -953,7 +1061,7 @@ msgstr ""
 "You have no dashboard grant, so in per-user mode GLPI rejects your requests "
 "to Grafana by design. Run the checks as a user who can see a dashboard."
 
-#: src/Diagnostics.php:386
+#: src/Diagnostics.php:393
 msgid ""
 "The embed path's location is probably missing from GLPI's web server config "
 "(or it was not reloaded), so GLPI answered instead of Grafana. Compare it "
@@ -963,12 +1071,12 @@ msgstr ""
 "(or it was not reloaded), so GLPI answered instead of Grafana. Compare it "
 "with the Setup guide."
 
-#: src/Diagnostics.php:392
+#: src/Diagnostics.php:399
 #, php-format
 msgid "Reached Grafana as \"%s\"."
 msgstr "Reached Grafana as \"%s\"."
 
-#: src/Diagnostics.php:393
+#: src/Diagnostics.php:400
 #, php-format
 msgid ""
 "Reached Grafana as \"%s\". GLPI had not linked you to a Grafana account yet: "
@@ -977,12 +1085,12 @@ msgstr ""
 "Reached Grafana as \"%s\". GLPI had not linked you to a Grafana account yet: "
 "it did now (creating it if needed), as opening a dashboard would."
 
-#: src/Diagnostics.php:394
+#: src/Diagnostics.php:401
 #, php-format
 msgid "Reached Grafana, but as \"%1$s\" instead of \"%2$s\"."
 msgstr "Reached Grafana, but as \"%1$s\" instead of \"%2$s\"."
 
-#: src/Diagnostics.php:395
+#: src/Diagnostics.php:402
 msgid ""
 "Another user value reached Grafana: check that grafana-auth.conf clears X-"
 "WEBAUTH-USER before setting it from auth_check."
@@ -990,7 +1098,7 @@ msgstr ""
 "Another user value reached Grafana: check that grafana-auth.conf clears X-"
 "WEBAUTH-USER before setting it from auth_check."
 
-#: src/Diagnostics.php:396
+#: src/Diagnostics.php:403
 #, php-format
 msgid ""
 "The proxy base URL is on another origin than this page, so the browser "
@@ -1001,22 +1109,22 @@ msgstr ""
 "cannot read its answer from here. Open %s in a new tab: it should show your "
 "Grafana user as JSON."
 
-#: src/Diagnostics.php:397
+#: src/Diagnostics.php:404
 msgid "Redirected instead of reaching Grafana's API."
 msgstr "Redirected instead of reaching Grafana's API."
 
-#: src/Diagnostics.php:399
+#: src/Diagnostics.php:406
 #, php-format
 msgid "Answered (HTTP %d), but not by Grafana's API."
 msgstr "Answered (HTTP %d), but not by Grafana's API."
 
-#: src/Diagnostics.php:401
+#: src/Diagnostics.php:408
 msgid ""
 "Grafana answered \"not found\": the request reached it under the wrong path."
 msgstr ""
 "Grafana answered \"not found\": the request reached it under the wrong path."
 
-#: src/Diagnostics.php:402
+#: src/Diagnostics.php:409
 msgid ""
 "Check the rewrite in the embed path's location (it must strip the embed "
 "path), and that the embed path there matches the one set in this plugin."
@@ -1024,7 +1132,7 @@ msgstr ""
 "Check the rewrite in the embed path's location (it must strip the embed "
 "path), and that the embed path there matches the one set in this plugin."
 
-#: src/Diagnostics.php:403
+#: src/Diagnostics.php:410
 msgid ""
 "GLPI's web server rejected the request (HTTP 401): auth_check.php did not "
 "see your GLPI session."
@@ -1032,7 +1140,7 @@ msgstr ""
 "GLPI's web server rejected the request (HTTP 401): auth_check.php did not "
 "see your GLPI session."
 
-#: src/Diagnostics.php:404
+#: src/Diagnostics.php:411
 msgid ""
 "The proxy base URL must be on the same host as GLPI, so the browser sends "
 "GLPI's session cookie with it. Every rejection is logged in the plugin's "
@@ -1042,7 +1150,7 @@ msgstr ""
 "GLPI's session cookie with it. Every rejection is logged in the plugin's "
 "grafana-errors.log, with its reason."
 
-#: src/Diagnostics.php:405
+#: src/Diagnostics.php:412
 msgid ""
 "GLPI's web server rejected the request (HTTP 403): auth_check.php refused "
 "your user."
@@ -1050,7 +1158,7 @@ msgstr ""
 "GLPI's web server rejected the request (HTTP 403): auth_check.php refused "
 "your user."
 
-#: src/Diagnostics.php:406
+#: src/Diagnostics.php:413
 msgid ""
 "Per-user mode: your Grafana account could not be created or adopted; legacy "
 "mode: no Grafana user is configured. grafana-errors.log has the exact reason."
@@ -1058,7 +1166,7 @@ msgstr ""
 "Per-user mode: your Grafana account could not be created or adopted; legacy "
 "mode: no Grafana user is configured. grafana-errors.log has the exact reason."
 
-#: src/Diagnostics.php:407
+#: src/Diagnostics.php:414
 #, php-format
 msgid ""
 "Grafana received the request but did not accept the user GLPI's web server "
@@ -1067,7 +1175,7 @@ msgstr ""
 "Grafana received the request but did not accept the user GLPI's web server "
 "sent (HTTP %d)."
 
-#: src/Diagnostics.php:408
+#: src/Diagnostics.php:415
 msgid ""
 "Usually the shared secret: the value in grafana-auth.conf (GLPI side) and "
 "the one in the Grafana-side web server config must be identical — after "
@@ -1079,11 +1187,11 @@ msgstr ""
 "regenerating it, both must be updated. Also check [auth.proxy] in the "
 "settings above."
 
-#: src/Diagnostics.php:409
+#: src/Diagnostics.php:416
 msgid "GLPI's web server failed (HTTP 500)."
 msgstr "GLPI's web server failed (HTTP 500)."
 
-#: src/Diagnostics.php:410
+#: src/Diagnostics.php:417
 msgid ""
 "With auth_request this usually means auth_check.php itself could not run: "
 "check the internal auth_check.php location (PHP-FPM address, "
@@ -1093,12 +1201,12 @@ msgstr ""
 "check the internal auth_check.php location (PHP-FPM address, "
 "SCRIPT_FILENAME) and the web server's error.log."
 
-#: src/Diagnostics.php:411
+#: src/Diagnostics.php:418
 #, php-format
 msgid "GLPI's web server could not reach Grafana (HTTP %d)."
 msgstr "GLPI's web server could not reach Grafana (HTTP %d)."
 
-#: src/Diagnostics.php:412
+#: src/Diagnostics.php:419
 msgid ""
 "Check the address in grafana-upstream.conf: it is how that web server "
 "reaches Grafana, not necessarily the public Grafana URL."
@@ -1106,17 +1214,17 @@ msgstr ""
 "Check the address in grafana-upstream.conf: it is how that web server "
 "reaches Grafana, not necessarily the public Grafana URL."
 
-#: src/Diagnostics.php:413
+#: src/Diagnostics.php:420
 #, php-format
 msgid "Unexpected answer (HTTP %d)."
 msgstr "Unexpected answer (HTTP %d)."
 
-#: src/Diagnostics.php:414
+#: src/Diagnostics.php:421
 #, php-format
 msgid "The request failed before any answer (%s)."
 msgstr "The request failed before any answer (%s)."
 
-#: src/Diagnostics.php:415
+#: src/Diagnostics.php:422
 msgid ""
 "Mixed content (an http URL on an https page), DNS, or a certificate problem: "
 "open the URL in a new tab to see the browser's own error."
@@ -1124,11 +1232,11 @@ msgstr ""
 "Mixed content (an http URL on an https page), DNS, or a certificate problem: "
 "open the URL in a new tab to see the browser's own error."
 
-#: src/Diagnostics.php:417
+#: src/Diagnostics.php:424
 msgid "Connected."
 msgstr "Connected."
 
-#: src/Diagnostics.php:418
+#: src/Diagnostics.php:425
 msgid ""
 "Refused or closed before connecting (browsers do not expose the reason to "
 "the page)."
@@ -1136,7 +1244,7 @@ msgstr ""
 "Refused or closed before connecting (browsers do not expose the reason to "
 "the page)."
 
-#: src/Diagnostics.php:419
+#: src/Diagnostics.php:426
 msgid ""
 "In order: [live] allowed_origins (settings above); the embed path's /api/"
 "live/ location must forward Upgrade and Connection; any other proxy in front "
@@ -1148,37 +1256,37 @@ msgstr ""
 "(eg. Nginx Proxy Manager) must pass them through too. The browser console "
 "shows the handshake's status."
 
-#: src/Diagnostics.php:420
+#: src/Diagnostics.php:427
 #, php-format
 msgid "No answer after %d seconds."
 msgstr "No answer after %d seconds."
 
-#: src/Diagnostics.php:421
+#: src/Diagnostics.php:428
 msgid "Needs the API request above to work first."
 msgstr "Needs the API request above to work first."
 
-#: src/Diagnostics.php:435
+#: src/Diagnostics.php:442
 msgid "Needs the Grafana URL, user and password (Connection tab)."
 msgstr "Needs the Grafana URL, user and password (Connection tab)."
 
-#: src/Diagnostics.php:438 src/Diagnostics.php:734 src/Diagnostics.php:743
+#: src/Diagnostics.php:445 src/Diagnostics.php:866 src/Diagnostics.php:875
 msgid "Login to the Grafana API"
 msgstr "Login to the Grafana API"
 
-#: src/Diagnostics.php:442 src/Diagnostics.php:791
+#: src/Diagnostics.php:449 src/Diagnostics.php:923
 msgid "Grafana settings"
 msgstr "Grafana settings"
 
-#: src/Diagnostics.php:449
+#: src/Diagnostics.php:456
 #, php-format
 msgid "A forged %s header is rejected"
 msgstr "A forged %s header is rejected"
 
-#: src/Diagnostics.php:462
+#: src/Diagnostics.php:469
 msgid "Grafana Admin privileges (required by per-user mode)"
 msgstr "Grafana Admin privileges (required by per-user mode)"
 
-#: src/Diagnostics.php:475
+#: src/Diagnostics.php:482
 msgid ""
 "Only required by per-user mode; in legacy mode it only lets these checks "
 "read Grafana's settings."
@@ -1186,12 +1294,12 @@ msgstr ""
 "Only required by per-user mode; in legacy mode it only lets these checks "
 "read Grafana's settings."
 
-#: src/Diagnostics.php:502 src/Diagnostics.php:736 src/Diagnostics.php:814
-#: src/Diagnostics.php:1180
+#: src/Diagnostics.php:509 src/Diagnostics.php:868 src/Diagnostics.php:946
+#: src/Diagnostics.php:1306
 msgid "Unknown error."
 msgstr "Unknown error."
 
-#: src/Diagnostics.php:514
+#: src/Diagnostics.php:521
 #, php-format
 msgid ""
 "CRITICAL: %1$s logged in as \"%2$s\" from the header alone, without the "
@@ -1202,7 +1310,7 @@ msgstr ""
 "shared secret. Anyone who can reach this URL can log in to Grafana as any "
 "user."
 
-#: src/Diagnostics.php:519
+#: src/Diagnostics.php:526
 msgid ""
 "The plugin does not use the reverse proxy, yet Grafana trusts the header: "
 "unless something else needs it, set [auth.proxy] enabled = false and restart "
@@ -1211,52 +1319,76 @@ msgstr ""
 "The plugin does not use the reverse proxy, yet Grafana trusts the header: "
 "unless something else needs it, set [auth.proxy] enabled = false and restart "
 "Grafana."
-
-#: src/Diagnostics.php:520
-msgid ""
-"Check the Grafana-side web server config from the Setup guide (the map/"
-"SetEnvIf that only keeps the header with the right secret). If the Grafana "
-"URL reaches Grafana without going through that web server, it is not "
-"protected: firewall Grafana's own port and restrict [auth.proxy] whitelist "
-"to that web server."
-msgstr ""
-"Check the Grafana-side web server config from the Setup guide (the map/"
-"SetEnvIf that only keeps the header with the right secret). If the Grafana "
-"URL reaches Grafana without going through that web server, it is not "
-"protected: firewall Grafana's own port and restrict [auth.proxy] whitelist "
-"to that web server."
-
-#: src/Diagnostics.php:524
-#, php-format
-msgid ""
-"Tested at %s; other addresses Grafana may be reachable at are not covered."
-msgstr ""
-"Tested at %s; other addresses Grafana may be reachable at are not covered."
 
 #: src/Diagnostics.php:527
+msgid ""
+"Check the Grafana-side web server config from the Setup guide (the map/"
+"SetEnvIf that only keeps the header with the right secret). If the Grafana "
+"URL reaches Grafana without going through that web server, it is not "
+"protected: firewall Grafana's own port and restrict [auth.proxy] whitelist "
+"to that web server."
+msgstr ""
+"Check the Grafana-side web server config from the Setup guide (the map/"
+"SetEnvIf that only keeps the header with the right secret). If the Grafana "
+"URL reaches Grafana without going through that web server, it is not "
+"protected: firewall Grafana's own port and restrict [auth.proxy] whitelist "
+"to that web server."
+
+#: src/Diagnostics.php:531
+#, php-format
+msgid ""
+"Tested at %s; other addresses Grafana may be reachable at are not covered."
+msgstr ""
+"Tested at %s; other addresses Grafana may be reachable at are not covered."
+
+#: src/Diagnostics.php:534
 #, php-format
 msgid "Not logged in (HTTP %d)."
 msgstr "Not logged in (HTTP %d)."
 
-#: src/Diagnostics.php:536
+#: src/Diagnostics.php:543
 msgid "Rejected by [auth.proxy] whitelist (HTTP 407)."
 msgstr "Rejected by [auth.proxy] whitelist (HTTP 407)."
 
-#: src/Diagnostics.php:547
+#: src/Diagnostics.php:554
 #, php-format
 msgid "Grafana ignored the header (it answered as \"%s\")."
 msgstr "Grafana ignored the header (it answered as \"%s\")."
 
-#: src/Diagnostics.php:556
+#: src/Diagnostics.php:563
 #, php-format
 msgid "Unexpected answer (HTTP %d): the result could not be confirmed."
 msgstr "Unexpected answer (HTTP %d): the result could not be confirmed."
 
-#: src/Diagnostics.php:579 src/Diagnostics.php:583
+#: src/Diagnostics.php:583
+#, php-format
+msgid "Set it to GLPI's URL (%s) in the Connection tab."
+msgstr "Set it to GLPI's URL (%s) in the Connection tab."
+
+#: src/Diagnostics.php:592
+msgid ""
+"Empty: dashboards are loaded from the Grafana URL plus the embed path, "
+"instead of from GLPI's own web server."
+msgstr ""
+"Empty: dashboards are loaded from the Grafana URL plus the embed path, "
+"instead of from GLPI's own web server."
+
+#: src/Diagnostics.php:607
+#, php-format
+msgid ""
+"Dashboards are loaded from %1$s, not from GLPI (%2$s): unless that web "
+"server also serves GLPI, the browser does not send it the GLPI session and "
+"dashboard requests skip GLPI's embed locations."
+msgstr ""
+"Dashboards are loaded from %1$s, not from GLPI (%2$s): unless that web "
+"server also serves GLPI, the browser does not send it the GLPI session and "
+"dashboard requests skip GLPI's embed locations."
+
+#: src/Diagnostics.php:631 src/Diagnostics.php:635
 msgid "Connection settings"
 msgstr "Connection settings"
 
-#: src/Diagnostics.php:585
+#: src/Diagnostics.php:637
 #, php-format
 msgid ""
 "Missing in the Connection tab: %s. The Grafana checks below cannot run until "
@@ -1265,7 +1397,7 @@ msgstr ""
 "Missing in the Connection tab: %s. The Grafana checks below cannot run until "
 "they are set."
 
-#: src/Diagnostics.php:596
+#: src/Diagnostics.php:648
 msgid ""
 "Enabled: dashboards are loaded through GLPI's web server, with no token in "
 "the URL."
@@ -1273,7 +1405,7 @@ msgstr ""
 "Enabled: dashboards are loaded through GLPI's web server, with no token in "
 "the URL."
 
-#: src/Diagnostics.php:606
+#: src/Diagnostics.php:658
 msgid ""
 "No secret generated: Grafana cannot tell GLPI's requests apart from forged "
 "ones. Regenerate it from this tab, then update both web server configs."
@@ -1281,20 +1413,12 @@ msgstr ""
 "No secret generated: Grafana cannot tell GLPI's requests apart from forged "
 "ones. Regenerate it from this tab, then update both web server configs."
 
-#: src/Diagnostics.php:616
-msgid ""
-"Empty: dashboards are loaded from the Grafana URL plus the embed path, "
-"instead of from GLPI's own web server."
-msgstr ""
-"Empty: dashboards are loaded from the Grafana URL plus the embed path, "
-"instead of from GLPI's own web server."
-
-#: src/Diagnostics.php:624 src/Diagnostics.php:632 src/Diagnostics.php:637
-#: src/Diagnostics.php:651
+#: src/Diagnostics.php:668 src/Diagnostics.php:676 src/Diagnostics.php:681
+#: src/Diagnostics.php:695
 msgid "Embed path"
 msgstr "Embed path"
 
-#: src/Diagnostics.php:626
+#: src/Diagnostics.php:670
 msgid ""
 "Empty: dashboards would be requested from the root of the proxy base URL, "
 "outside the nginx location that authenticates them."
@@ -1302,7 +1426,7 @@ msgstr ""
 "Empty: dashboards would be requested from the root of the proxy base URL, "
 "outside the nginx location that authenticates them."
 
-#: src/Diagnostics.php:634
+#: src/Diagnostics.php:678
 #, php-format
 msgid ""
 "\"%s\" contains characters the Setup guide cannot paste safely into the "
@@ -1311,21 +1435,21 @@ msgstr ""
 "\"%s\" contains characters the Setup guide cannot paste safely into the "
 "nginx config; use letters, digits, \".\", \"_\", \"~\" and \"-\" only."
 
-#: src/Diagnostics.php:645
+#: src/Diagnostics.php:689
 msgid ""
 "Disabled: dashboards authenticate with a short-lived token in the iframe URL."
 msgstr ""
 "Disabled: dashboards authenticate with a short-lived token in the iframe URL."
 
-#: src/Diagnostics.php:648 src/Diagnostics.php:849
+#: src/Diagnostics.php:692 src/Diagnostics.php:981
 msgid "Only used in reverse proxy mode, which is disabled."
 msgstr "Only used in reverse proxy mode, which is disabled."
 
-#: src/Diagnostics.php:659 src/Diagnostics.php:674
+#: src/Diagnostics.php:703 src/Diagnostics.php:806
 msgid "Permission sync automatic action"
 msgstr "Permission sync automatic action"
 
-#: src/Diagnostics.php:661
+#: src/Diagnostics.php:705
 msgid ""
 "Only used in per-user mode: in legacy mode every GLPI user shares one "
 "Grafana account."
@@ -1333,11 +1457,85 @@ msgstr ""
 "Only used in per-user mode: in legacy mode every GLPI user shares one "
 "Grafana account."
 
-#: src/Diagnostics.php:682
+#: src/Diagnostics.php:723
+msgid "GLPI's outbound proxy"
+msgstr "GLPI's outbound proxy"
+
+#: src/Diagnostics.php:724
+msgid "Private network access"
+msgstr "Private network access"
+
+#: src/Diagnostics.php:726
+msgid ""
+"Exclude \"Grafana\" in Setup > General > System > Proxy exclusions so GLPI "
+"connects to it directly."
+msgstr ""
+"Exclude \"Grafana\" in Setup > General > System > Proxy exclusions so GLPI "
+"connects to it directly."
+
+#: src/Diagnostics.php:729
+msgid "None configured: GLPI connects to Grafana directly."
+msgstr "None configured: GLPI connects to Grafana directly."
+
+#: src/Diagnostics.php:736
+#, php-format
+msgid ""
+"%s is configured, but \"Grafana\" is in its exclusions: GLPI connects to "
+"Grafana directly."
+msgstr ""
+"%s is configured, but \"Grafana\" is in its exclusions: GLPI connects to "
+"Grafana directly."
+
+#: src/Diagnostics.php:745
+#, php-format
+msgid "Requests to Grafana go through %s."
+msgstr "Requests to Grafana go through %s."
+
+#: src/Diagnostics.php:756
+msgid ""
+"Requests go through GLPI's outbound proxy, which GLPI trusts to filter "
+"destinations: the private network restriction does not apply."
+msgstr ""
+"Requests go through GLPI's outbound proxy, which GLPI trusts to filter "
+"destinations: the private network restriction does not apply."
+
+#: src/Diagnostics.php:759
+msgid "Needs the Grafana URL (Connection tab)."
+msgstr "Needs the Grafana URL (Connection tab)."
+
+#: src/Diagnostics.php:766
+#, php-format
+msgid "%s is allowed in GLPI_SERVERSIDE_URL_ALLOWED_PRIVATE_NETWORKS_CONTEXTS."
+msgstr ""
+"%s is allowed in GLPI_SERVERSIDE_URL_ALLOWED_PRIVATE_NETWORKS_CONTEXTS."
+
+#: src/Diagnostics.php:774
+msgid ""
+"The GLPI server could not resolve Grafana's host name, so whether it is on a "
+"private network is unknown."
+msgstr ""
+"The GLPI server could not resolve Grafana's host name, so whether it is on a "
+"private network is unknown."
+
+#: src/Diagnostics.php:783
+#, php-format
+msgid ""
+"Grafana resolves to %s, a private network or loopback address: GLPI refuses "
+"to connect to it."
+msgstr ""
+"Grafana resolves to %s, a private network or loopback address: GLPI refuses "
+"to connect to it."
+
+#: src/Diagnostics.php:792
+#, php-format
+msgid "Grafana resolves to %s, a public address: no exception needed."
+msgstr "Grafana resolves to %s, a public address: no exception needed."
+
+#: src/Diagnostics.php:814
 msgid "Not registered: reinstall the plugin (Setup > Plugins) to register it."
 msgstr "Not registered: reinstall the plugin (Setup > Plugins) to register it."
 
-#: src/Diagnostics.php:692
+#: src/Diagnostics.php:824
 msgid ""
 "Disabled: GLPI group and profile changes are never pushed to Grafana's "
 "dashboard permissions."
@@ -1345,11 +1543,11 @@ msgstr ""
 "Disabled: GLPI group and profile changes are never pushed to Grafana's "
 "dashboard permissions."
 
-#: src/Diagnostics.php:703
+#: src/Diagnostics.php:835
 msgid "Enabled but it has never run."
 msgstr "Enabled but it has never run."
 
-#: src/Diagnostics.php:705
+#: src/Diagnostics.php:837
 msgid ""
 "It is in \"GLPI\" mode, which only runs while someone is using GLPI. Prefer "
 "\"CLI\" mode, with the system cron calling GLPI's cron.php every minute."
@@ -1357,7 +1555,7 @@ msgstr ""
 "It is in \"GLPI\" mode, which only runs while someone is using GLPI. Prefer "
 "\"CLI\" mode, with the system cron calling GLPI's cron.php every minute."
 
-#: src/Diagnostics.php:706
+#: src/Diagnostics.php:838
 msgid ""
 "It is in \"CLI\" mode: check that the system cron of the GLPI server calls "
 "GLPI's cron.php every minute, as the web server user."
@@ -1365,17 +1563,17 @@ msgstr ""
 "It is in \"CLI\" mode: check that the system cron of the GLPI server calls "
 "GLPI's cron.php every minute, as the web server user."
 
-#: src/Diagnostics.php:715
+#: src/Diagnostics.php:847
 #, php-format
 msgid "Last run: %s"
 msgstr "Last run: %s"
 
-#: src/Diagnostics.php:745
+#: src/Diagnostics.php:877
 #, php-format
 msgid "Logged in as \"%s\"."
 msgstr "Logged in as \"%s\"."
 
-#: src/Diagnostics.php:763
+#: src/Diagnostics.php:895
 msgid ""
 "The dedicated user is not a Grafana Admin: it cannot create accounts nor set "
 "dashboard permissions for GLPI users."
@@ -1383,7 +1581,7 @@ msgstr ""
 "The dedicated user is not a Grafana Admin: it cannot create accounts nor set "
 "dashboard permissions for GLPI users."
 
-#: src/Diagnostics.php:764
+#: src/Diagnostics.php:896
 msgid ""
 "In Grafana, as an admin: Administration > Users and access > Users > the "
 "dedicated user > Grafana Admin: Yes."
@@ -1391,26 +1589,26 @@ msgstr ""
 "In Grafana, as an admin: Administration > Users and access > Users > the "
 "dedicated user > Grafana Admin: Yes."
 
-#: src/Diagnostics.php:803
+#: src/Diagnostics.php:935
 msgid ""
 "Reading Grafana's settings requires the dedicated user to be a Grafana Admin."
 msgstr ""
 "Reading Grafana's settings requires the dedicated user to be a Grafana Admin."
 
-#: src/Diagnostics.php:804
+#: src/Diagnostics.php:936
 msgid "Compare grafana.ini by hand with the blocks in the Setup guide tab."
 msgstr "Compare grafana.ini by hand with the blocks in the Setup guide tab."
 
-#: src/Diagnostics.php:828
+#: src/Diagnostics.php:960
 msgid "Must be true, or browsers refuse to show Grafana inside GLPI's iframe."
 msgstr "Must be true, or browsers refuse to show Grafana inside GLPI's iframe."
 
-#: src/Diagnostics.php:840
+#: src/Diagnostics.php:972
 msgid "Only used when the reverse proxy is disabled (token in the iframe URL)."
 msgstr ""
 "Only used when the reverse proxy is disabled (token in the iframe URL)."
 
-#: src/Diagnostics.php:874
+#: src/Diagnostics.php:1006
 msgid ""
 "Must be true: Grafana ignores the user header GLPI's web server sends, so "
 "every dashboard shows Grafana's login page."
@@ -1418,21 +1616,21 @@ msgstr ""
 "Must be true: Grafana ignores the user header GLPI's web server sends, so "
 "every dashboard shows Grafana's login page."
 
-#: src/Diagnostics.php:881
+#: src/Diagnostics.php:1013
 msgid "Checked once [auth.proxy] is enabled."
 msgstr "Checked once [auth.proxy] is enabled."
 
-#: src/Diagnostics.php:896
+#: src/Diagnostics.php:1028
 #, php-format
 msgid "Is \"%1$s\", but GLPI's web server sends the user in \"%2$s\"."
 msgstr "Is \"%1$s\", but GLPI's web server sends the user in \"%2$s\"."
 
-#: src/Diagnostics.php:907
+#: src/Diagnostics.php:1039
 #, php-format
 msgid "Is \"%s\", but GLPI sends a Grafana login: it must be \"username\"."
 msgstr "Is \"%s\", but GLPI sends a Grafana login: it must be \"username\"."
 
-#: src/Diagnostics.php:916
+#: src/Diagnostics.php:1048
 msgid ""
 "Is true: Grafana creates an account for any name it receives in the header. "
 "The plugin creates accounts itself, so set it to false."
@@ -1440,7 +1638,7 @@ msgstr ""
 "Is true: Grafana creates an account for any name it receives in the header. "
 "The plugin creates accounts itself, so set it to false."
 
-#: src/Diagnostics.php:928
+#: src/Diagnostics.php:1060
 msgid ""
 "Empty: Grafana accepts the user header from any IP. The shared secret still "
 "protects it, but restricting it to the web server in front of Grafana adds a "
@@ -1450,11 +1648,11 @@ msgstr ""
 "protects it, but restricting it to the web server in front of Grafana adds a "
 "second barrier."
 
-#: src/Diagnostics.php:966
+#: src/Diagnostics.php:1098
 msgid "Not needed: dashboards are loaded from Grafana's own origin."
 msgstr "Not needed: dashboards are loaded from Grafana's own origin."
 
-#: src/Diagnostics.php:985
+#: src/Diagnostics.php:1117
 #, php-format
 msgid ""
 "Must include \"%s\": without it every Grafana Live websocket (live panels, "
@@ -1463,7 +1661,7 @@ msgstr ""
 "Must include \"%s\": without it every Grafana Live websocket (live panels, "
 "streaming) fails with a bare 400."
 
-#: src/Diagnostics.php:1006
+#: src/Diagnostics.php:1138
 msgid ""
 "Must be true: Grafana ignores the token in the dashboard URL, so every "
 "dashboard shows Grafana's login page."
@@ -1471,22 +1669,22 @@ msgstr ""
 "Must be true: Grafana ignores the token in the dashboard URL, so every "
 "dashboard shows Grafana's login page."
 
-#: src/Diagnostics.php:1013
+#: src/Diagnostics.php:1145
 msgid "Checked once [auth.jwt] is enabled."
 msgstr "Checked once [auth.jwt] is enabled."
 
-#: src/Diagnostics.php:1028
+#: src/Diagnostics.php:1160
 #, php-format
 msgid "Is \"%1$s\", but this GLPI publishes its keys at \"%2$s\"."
 msgstr "Is \"%1$s\", but this GLPI publishes its keys at \"%2$s\"."
 
-#: src/Diagnostics.php:1033
+#: src/Diagnostics.php:1165
 msgid ""
 "Must be true: the plugin passes the token as the auth_token URL parameter."
 msgstr ""
 "Must be true: the plugin passes the token as the auth_token URL parameter."
 
-#: src/Diagnostics.php:1034
+#: src/Diagnostics.php:1166
 msgid ""
 "Must be true, or Grafana does not keep the session the token opened and the "
 "dashboard's panels fail to load."
@@ -1494,17 +1692,17 @@ msgstr ""
 "Must be true, or Grafana does not keep the session the token opened and the "
 "dashboard's panels fail to load."
 
-#: src/Diagnostics.php:1050
+#: src/Diagnostics.php:1182
 #, php-format
 msgid "Is \"%s\", but the plugin puts the Grafana login in the \"sub\" claim."
 msgstr "Is \"%s\", but the plugin puts the Grafana login in the \"sub\" claim."
 
-#: src/Diagnostics.php:1070
+#: src/Diagnostics.php:1202
 #, php-format
 msgid "\"%s\" is not valid JSON."
 msgstr "\"%s\" is not valid JSON."
 
-#: src/Diagnostics.php:1079
+#: src/Diagnostics.php:1211
 msgid ""
 "Pins \"sub\": in per-user mode it changes with every GLPI user, so every "
 "user but that one is rejected. Remove it."
@@ -1512,7 +1710,7 @@ msgstr ""
 "Pins \"sub\": in per-user mode it changes with every GLPI user, so every "
 "user but that one is rejected. Remove it."
 
-#: src/Diagnostics.php:1090
+#: src/Diagnostics.php:1222
 #, php-format
 msgid ""
 "Expects \"aud\" = \"%1$s\", but the plugin issues tokens for \"%2$s\" (the "
@@ -1521,12 +1719,12 @@ msgstr ""
 "Expects \"aud\" = \"%1$s\", but the plugin issues tokens for \"%2$s\" (the "
 "Grafana URL)."
 
-#: src/Diagnostics.php:1100
+#: src/Diagnostics.php:1232
 #, php-format
 msgid "Expects \"iss\" = \"%1$s\", but the plugin issues tokens as \"%2$s\"."
 msgstr "Expects \"iss\" = \"%1$s\", but the plugin issues tokens as \"%2$s\"."
 
-#: src/Diagnostics.php:1110
+#: src/Diagnostics.php:1242
 #, php-format
 msgid ""
 "Recommended: {\"iss\": \"%1$s\", \"aud\": \"%2$s\"}, so Grafana rejects "
@@ -1535,19 +1733,17 @@ msgstr ""
 "Recommended: {\"iss\": \"%1$s\", \"aud\": \"%2$s\"}, so Grafana rejects "
 "tokens not issued by this plugin for this Grafana."
 
-#: src/Diagnostics.php:1144
+#: src/Diagnostics.php:1276
 msgid ""
-"GLPI only contacts URLs matching GLPI_SERVERSIDE_URL_ALLOWLIST. Its default "
-"rejects an explicit port (eg. :3000) and credentials in the URL: put Grafana "
-"behind the standard port, or extend the allow-list in config/"
-"local_define.php."
+"GLPI refuses server-side requests to private networks and loopback "
+"(localhost, 10.x, 172.16-31.x, 192.168.x, …) by default. If Grafana is on "
+"one, allow the plugin in config/local_define.php: see the Setup guide tab."
 msgstr ""
-"GLPI only contacts URLs matching GLPI_SERVERSIDE_URL_ALLOWLIST. Its default "
-"rejects an explicit port (eg. :3000) and credentials in the URL: put Grafana "
-"behind the standard port, or extend the allow-list in config/"
-"local_define.php."
+"GLPI refuses server-side requests to private networks and loopback "
+"(localhost, 10.x, 172.16-31.x, 192.168.x, …) by default. If Grafana is on "
+"one, allow the plugin in config/local_define.php: see the Setup guide tab."
 
-#: src/Diagnostics.php:1148
+#: src/Diagnostics.php:1277
 msgid ""
 "The GLPI server cannot resolve Grafana's host name: check the Grafana URL "
 "for typos, and the DNS the GLPI server uses (not your computer's)."
@@ -1555,7 +1751,7 @@ msgstr ""
 "The GLPI server cannot resolve Grafana's host name: check the Grafana URL "
 "for typos, and the DNS the GLPI server uses (not your computer's)."
 
-#: src/Diagnostics.php:1149
+#: src/Diagnostics.php:1278
 msgid ""
 "Nothing accepts connections at that address and port: check that Grafana is "
 "running, the port in the Grafana URL, and firewalls between the GLPI server "
@@ -1565,7 +1761,7 @@ msgstr ""
 "running, the port in the Grafana URL, and firewalls between the GLPI server "
 "and Grafana."
 
-#: src/Diagnostics.php:1150
+#: src/Diagnostics.php:1279
 msgid ""
 "Grafana did not answer in time: usually a firewall silently dropping the "
 "connection between the GLPI server and Grafana, or the wrong address."
@@ -1573,7 +1769,7 @@ msgstr ""
 "Grafana did not answer in time: usually a firewall silently dropping the "
 "connection between the GLPI server and Grafana, or the wrong address."
 
-#: src/Diagnostics.php:1159
+#: src/Diagnostics.php:1280
 msgid ""
 "The HTTPS connection failed: the GLPI server most likely does not trust "
 "Grafana's certificate (self-signed, internal CA, or incomplete chain). "
@@ -1585,7 +1781,7 @@ msgstr ""
 "Install the CA on the GLPI server, or fix the certificate chain Grafana's "
 "web server sends."
 
-#: src/Diagnostics.php:1165
+#: src/Diagnostics.php:1291
 msgid ""
 "Grafana rejected the user or password: type the password again in the "
 "Connection tab (it is never shown, so an outdated one may be saved), check "
@@ -1597,11 +1793,11 @@ msgstr ""
 "that the user exists and is not disabled, and that grafana.ini does not set "
 "[auth.basic] enabled = false."
 
-#: src/Diagnostics.php:1166
+#: src/Diagnostics.php:1292
 msgid "The user logged in but is not allowed to make this call."
 msgstr "The user logged in but is not allowed to make this call."
 
-#: src/Diagnostics.php:1167
+#: src/Diagnostics.php:1293
 msgid ""
 "Grafana's API is not at that address: the Grafana URL must be Grafana's base "
 "URL (including its sub-path, if it is served from one), not a dashboard or /"
@@ -1611,7 +1807,7 @@ msgstr ""
 "URL (including its sub-path, if it is served from one), not a dashboard or /"
 "api URL."
 
-#: src/Diagnostics.php:1168
+#: src/Diagnostics.php:1294
 msgid ""
 "The Grafana URL answers with a redirect (to https, another host, or a login/"
 "SSO page): use the address Grafana answers on directly."
@@ -1619,7 +1815,7 @@ msgstr ""
 "The Grafana URL answers with a redirect (to https, another host, or a login/"
 "SSO page): use the address Grafana answers on directly."
 
-#: src/Diagnostics.php:1169
+#: src/Diagnostics.php:1295
 msgid ""
 "A server error: Grafana itself, or a proxy/load balancer in front of it that "
 "cannot reach Grafana. Check Grafana's logs and that proxy's."
@@ -1627,7 +1823,7 @@ msgstr ""
 "A server error: Grafana itself, or a proxy/load balancer in front of it that "
 "cannot reach Grafana. Check Grafana's logs and that proxy's."
 
-#: src/Diagnostics.php:1170
+#: src/Diagnostics.php:1296
 msgid ""
 "Something other than Grafana's API answered (an SSO login page, a firewall, "
 "a web server's default page): check that the Grafana URL points at Grafana "
@@ -1641,67 +1837,63 @@ msgstr ""
 msgid "Grafana"
 msgstr "Grafana"
 
-#: src/Config.php:180
+#: src/Config.php:184
 msgid "Legacy (single shared Grafana account)"
 msgstr "Legacy (single shared Grafana account)"
 
-#: src/Config.php:181
+#: src/Config.php:185
 msgid "One Grafana account per GLPI user"
 msgstr "One Grafana account per GLPI user"
 
-#: src/Config.php:246
+#: src/Config.php:242
 msgid "User ID"
 msgstr "User ID"
 
-#: src/Config.php:247
+#: src/Config.php:243
 msgid "Username (login)"
 msgstr "Username (login)"
 
-#: src/Config.php:248
+#: src/Config.php:244
 msgid "First name"
 msgstr "First name"
 
-#: src/Config.php:249
+#: src/Config.php:245
 msgid "Last name"
 msgstr "Last name"
 
-#: src/Config.php:250
+#: src/Config.php:246
 msgid "Active entity ID"
 msgstr "Active entity ID"
 
-#: src/Config.php:251
+#: src/Config.php:247
 msgid "Active entity name"
 msgstr "Active entity name"
 
-#: src/Config.php:252
+#: src/Config.php:248
 msgid "All active entity IDs (comma-separated)"
 msgstr "All active entity IDs (comma-separated)"
 
-#: src/Config.php:253
+#: src/Config.php:249
 msgid "Active profile ID"
 msgstr "Active profile ID"
 
-#: src/Config.php:254
+#: src/Config.php:250
 msgid "Active profile name"
 msgstr "Active profile name"
 
-#: src/Config.php:255
+#: src/Config.php:251
 msgid "Groups (comma-separated IDs)"
 msgstr "Groups (comma-separated IDs)"
 
-#: src/Config.php:256
+#: src/Config.php:252
 msgid "Language"
 msgstr "Language"
 
-#: src/APIClient.php:66
+#: src/APIClient.php:79
 msgid "API: login"
 msgstr "API: login"
 
-#: src/APIClient.php:118 src/APIClient.php:291
-msgid "Configured Grafana URL is not allowed by the URL allow-list."
-msgstr "Configured Grafana URL is not allowed by the URL allow-list."
-
-#: src/APIClient.php:341
+#: src/APIClient.php:326
 msgid ""
 "Query to grafana failed because operation timed out. Maybe you should "
 "increase the timeout value in plugin configuration"
@@ -1709,14 +1901,18 @@ msgstr ""
 "Query to grafana failed because operation timed out. Maybe you should "
 "increase the timeout value in plugin configuration"
 
-#: src/Dashboard.php:54
+#: src/Dashboard.php:53
 msgid "Grafana dashboard"
 msgstr "Grafana dashboard"
 
-#: src/Dashboard.php:197
+#: src/Dashboard.php:196
 msgid "You don't have access to this dashboard yet. Contact an administrator."
 msgstr "You don't have access to this dashboard yet. Contact an administrator."
 
-#: src/Dashboard.php:236
+#: src/Dashboard.php:235
 msgid "Invalid Grafana URL configured: must use http or https."
 msgstr "Invalid Grafana URL configured: must use http or https."
+
+#: setup.php:110
+msgid "calls to the Grafana API (dashboards, permissions, diagnostics)"
+msgstr "calls to the Grafana API (dashboards, permissions, diagnostics)"
